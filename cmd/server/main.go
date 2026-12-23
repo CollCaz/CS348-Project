@@ -1,31 +1,79 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
+
+	"github.com/CollCaz/CS348-Project/internal/config"
+	"github.com/CollCaz/CS348-Project/internal/database"
 )
 
 func main() {
-	server := &http.Server{
-		Addr:              ":8080",
-		Handler:           routes(),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-	if err := server.ListenAndServe(); err != nil {
-		slog.Error("HTTP server stopped", "error", err)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
+		slog.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func routes() http.Handler {
+func run(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	db, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	server := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           routes(db.PingContext),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
+
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-stopped:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			server.Close()
+			return err
+		}
+		return nil
+	}
+}
+
+func routes(ping func(context.Context) error) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		// Readiness requires the database check introduced in task 1.3.
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		w.Write([]byte(`{"error":{"code":"service_unavailable","message":"Service not ready"}}`))
+		if err := ping(ctx); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"error":{"code":"service_unavailable","message":"Service not ready"}}`))
+			return
+		}
+		w.Write([]byte(`{"status":"ok"}`))
 	})
 	return mux
 }
