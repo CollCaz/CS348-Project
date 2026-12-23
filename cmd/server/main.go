@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -33,6 +34,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer db.Close()
+
+	if err := database.Migrate(ctx, db); err != nil {
+		return fmt.Errorf("apply database migrations: %w", err)
+	}
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
