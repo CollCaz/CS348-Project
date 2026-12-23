@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,4 +26,18 @@ func TestOpenRedactsDriverErrors(t *testing.T) {
 		require.NotContains(t, err.Error(), "secret")
 		require.Nil(t, db)
 	}
+}
+
+func TestWithTxCancelledBeforeBegin(t *testing.T) {
+	db, err := sqlx.Open("pgx", "")
+	require.NoError(t, err)
+	defer db.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err = WithTx(ctx, db, func(*sqlx.Tx) error {
+		t.Fatal("callback ran after cancellation")
+		return nil
+	})
+	require.ErrorIs(t, err, context.Canceled)
 }
