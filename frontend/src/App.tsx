@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { Link, Route, Routes, useLocation } from "react-router";
+import { useState } from "react";
+import { getHealth } from "./api";
 
 const sections = [
   {
@@ -73,11 +75,28 @@ function Header() {
 }
 
 function ServiceDirectory() {
+  const [health, setHealth] = useState<"loading" | "ok" | "unavailable">("loading");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getHealth(controller.signal)
+      .then(() => setHealth("ok"))
+      .catch(() => {
+        if (!controller.signal.aborted) setHealth("unavailable");
+      });
+    return () => controller.abort();
+  }, []);
+
   return (
     <>
       <h1 className="text-2xl font-bold">دليل الخدمات</h1>
       <p className="mt-2 text-slate-600">
         هذه الخدمات قيد التطوير وغير متاحة للاستخدام حاليًا.
+      </p>
+      <p role="status" className="mt-3 text-sm text-slate-600">
+        {health === "loading" && "جارٍ التحقق من اتصال النظام…"}
+        {health === "ok" && "النظام متصل."}
+        {health === "unavailable" && "تعذّر الاتصال بالنظام. حاول تحديث الصفحة لاحقًا."}
       </p>
       <div className="-mx-2 mt-6 divide-y divide-slate-200 border-y border-slate-200">
         {sections.map(({ id, title, description }) => (
