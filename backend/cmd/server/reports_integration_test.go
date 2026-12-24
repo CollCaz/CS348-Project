@@ -51,6 +51,7 @@ func TestReportAndNotificationRoutes(t *testing.T) {
 			method = http.MethodPatch
 		}
 		req = httptest.NewRequest(method, path, nil)
+		req.Header.Set("Origin", cfg.AppOrigin)
 		rec = httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusUnauthorized, rec.Code, path)
