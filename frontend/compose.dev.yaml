@@ -1,0 +1,33 @@
+# From the repository root with .env configured, open http://localhost:5173 after startup.
+# docker compose -f compose.yaml -f frontend/compose.dev.yaml up --build
+# docker compose -f compose.yaml -f frontend/compose.dev.yaml exec frontend npm run build
+# docker compose -f compose.yaml -f frontend/compose.dev.yaml down
+
+name: cs438-frontend
+
+services:
+  app:
+    ports: !reset []
+    environment:
+      APP_ORIGIN: http://localhost:5173
+
+  frontend:
+    image: node:26.15.1-bookworm-slim
+    working_dir: /app
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_modules:/app/node_modules
+    command:
+      - sh
+      - -ec
+      - |
+        if ! cmp -s package-lock.json node_modules/.installed-lock; then
+          npm ci
+          cp package-lock.json node_modules/.installed-lock
+        fi
+        exec npm run dev -- --host 0.0.0.0
+
+volumes:
+  frontend_modules:
