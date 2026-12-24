@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 )
+
+const sessionSecretSize = 32
 
 type User struct {
 	ID   int64
@@ -30,7 +33,7 @@ func createSession(ctx context.Context, tx *sqlx.Tx, userID int64, ttl time.Dura
 		return "", time.Time{}, err
 	}
 
-	var secret [32]byte
+	var secret [sessionSecretSize]byte
 	rand.Read(secret[:])
 	token := hex.EncodeToString(secret[:])
 	var expires time.Time
@@ -46,6 +49,9 @@ func createSession(ctx context.Context, tx *sqlx.Tx, userID int64, ttl time.Dura
 
 // SessionUser returns sql.ErrNoRows for unknown, expired or disabled sessions.
 func SessionUser(ctx context.Context, db *sqlx.DB, token string) (User, error) {
+	if len(token) != hex.EncodedLen(sessionSecretSize) {
+		return User{}, sql.ErrNoRows
+	}
 	var user User
 	err := db.GetContext(ctx, &user, `SELECT u.id, u.role
 		FROM sessions s JOIN users u ON u.id = s.user_id
