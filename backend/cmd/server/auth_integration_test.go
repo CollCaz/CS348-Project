@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/CollCaz/CS348-Project/internal/config"
 	"github.com/CollCaz/CS348-Project/internal/testutil"
 	"github.com/stretchr/testify/require"
@@ -60,4 +61,60 @@ func TestLogout(t *testing.T) {
 	var count int
 	require.NoError(t, db.GetContext(t.Context(), &count, "SELECT count(*) FROM sessions"))
 	require.Equal(t, 1, count)
+}
+
+func TestChangePasswordRoute(t *testing.T) {
+	db := testutil.NewDB(t)
+	ctx := t.Context()
+	cfg := config.Config{AppOrigin: "http://localhost:8080", CookieSecure: true}
+	handler := routes(cfg, db)
+	hash, err := auth.HashPassword("test password")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO users (name, email, phone, password_hash, role)
+		VALUES ('Medic', 'medic@example.org', '123', $1, 'paramedic')`, hash)
+	require.NoError(t, err)
+	token := strings.Repeat("a", 64)
+	_, err = db.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at)
+		VALUES ($1, 1, now() + interval '1 hour')`, fmt.Sprintf("%x", sha256.Sum256([]byte(token))))
+	require.NoError(t, err)
+
+	post := func(origin, session, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/change-password", strings.NewReader(body))
+		req.Header.Set("Origin", origin)
+		if session != "" {
+			req.AddCookie(&http.Cookie{Name: "session", Value: session})
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, status, rec.Code)
+		if status != http.StatusOK {
+			require.Empty(t, rec.Header().Get("Set-Cookie"))
+			require.NotContains(t, rec.Body.String(), "test password")
+		}
+		return rec
+	}
+
+	const valid = `{"current_password":"test password","new_password":"new password"}`
+	post(cfg.AppOrigin, "", valid, http.StatusUnauthorized)
+	post("https://other.example", token, valid, http.StatusForbidden)
+	for _, body := range []string{
+		`{`,
+		`{"new_password":"new password"}`,
+		`{"current_password":"test password","new_password":"short"}`,
+		`{"current_password":"test password","new_password":"new password","user_id":2}`,
+		`{"current_password":"wrong password","new_password":"new password"}`,
+	} {
+		post(cfg.AppOrigin, token, body, http.StatusBadRequest)
+	}
+
+	rec := post(cfg.AppOrigin, token, valid, http.StatusOK)
+	require.JSONEq(t, `{"status":"ok"}`, rec.Body.String())
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	require.Equal(t, "session", cookies[0].Name)
+	require.Empty(t, cookies[0].Value)
+	require.Negative(t, cookies[0].MaxAge)
+	require.True(t, cookies[0].Secure)
+	post(cfg.AppOrigin, token, valid, http.StatusUnauthorized)
 }

@@ -33,6 +33,11 @@ The server checks again on each request.
 `POST /api/auth/logout` revokes the current session and clears its cookie.
 It returns HTTP 204 on success and HTTP 401 without a valid session.
 
+`POST /api/auth/change-password` accepts `current_password` and `new_password`
+as JSON strings. An incorrect current password or invalid replacement returns
+HTTP 400. Success returns HTTP 200 with `{"status":"ok"}`, clears the cookie
+and revokes all sessions for that account. Sign in again with the new password.
+
 State-changing requests require one `Origin` header matching `APP_ORIGIN`
 exactly, including on login. The local
 default is `http://localhost:8080`. If you use a local development proxy,
