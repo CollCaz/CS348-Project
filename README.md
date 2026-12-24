@@ -30,8 +30,11 @@ The server checks again on each request.
 
 ## HTTP handlers
 
-Health is the only registered route so far. State-changing requests require
-one `Origin` header matching `APP_ORIGIN` exactly, including on login. The local
+`POST /api/auth/logout` revokes the current session and clears its cookie.
+It returns HTTP 204 on success and HTTP 401 without a valid session.
+
+State-changing requests require one `Origin` header matching `APP_ORIGIN`
+exactly, including on login. The local
 default is `http://localhost:8080`. If you use a local development proxy,
 set `APP_ORIGIN` to the browser's origin and forward `/api` with that header intact.
 

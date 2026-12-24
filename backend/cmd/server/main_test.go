@@ -12,7 +12,7 @@ import (
 
 func TestHealth(t *testing.T) {
 	var dbErr error
-	handler := routes("http://localhost:8080", func(ctx context.Context) error {
+	handler := health(func(ctx context.Context) error {
 		_, bounded := ctx.Deadline()
 		require.True(t, bounded)
 		return dbErr
@@ -22,7 +22,6 @@ func TestHealth(t *testing.T) {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
 		require.Equal(t, status, rec.Code)
-		require.NotEmpty(t, rec.Header().Get("X-Request-ID"))
 		require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 		require.JSONEq(t, body, rec.Body.String())
 	}

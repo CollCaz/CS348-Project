@@ -10,10 +10,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/CollCaz/CS348-Project/internal/config"
 	"github.com/CollCaz/CS348-Project/internal/database"
 	"github.com/CollCaz/CS348-Project/internal/httpx"
 	"github.com/CollCaz/CS348-Project/internal/middleware"
+	"github.com/jmoiron/sqlx"
 )
 
 func main() {
@@ -43,7 +45,7 @@ func run(ctx context.Context) error {
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           routes(cfg.AppOrigin, db.PingContext),
+		Handler:           routes(cfg, db),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -69,9 +71,8 @@ func run(ctx context.Context) error {
 	}
 }
 
-func routes(origin string, ping func(context.Context) error) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+func health(ping func(context.Context) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if err := ping(ctx); err != nil {
@@ -79,10 +80,17 @@ func routes(origin string, ping func(context.Context) error) http.Handler {
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
+	}
+}
+
+func routes(cfg config.Config, db *sqlx.DB) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/health", health(db.PingContext))
+	staff := auth.Handler{DB: db, CookieSecure: cfg.CookieSecure}
+	mux.Handle("POST /api/auth/logout", middleware.RequireSession(db, http.HandlerFunc(staff.Logout)))
 
 	handler := middleware.RateLimit(mux)
-	handler = middleware.RequireOrigin(origin, handler)
+	handler = middleware.RequireOrigin(cfg.AppOrigin, handler)
 	handler = middleware.Recover(handler)
 	return middleware.LogRequests(slog.Default(), handler)
 }
