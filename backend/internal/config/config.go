@@ -18,6 +18,8 @@ type Config struct {
 	DatabaseURL  string
 	SessionTTL   time.Duration
 	CookieSecure bool
+	OSRMBaseURL  string
+	OSRMTimeout  time.Duration
 	LogLevel     slog.Level
 }
 
@@ -27,6 +29,7 @@ func Load() (Config, error) {
 		AppEnv:      env("APP_ENV", "local"),
 		AppOrigin:   env("APP_ORIGIN", "http://localhost:8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
+		OSRMBaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("OSRM_BASE_URL")), "/"),
 	}
 
 	_, port, err := net.SplitHostPort(cfg.HTTPAddr)
@@ -51,6 +54,18 @@ func Load() (Config, error) {
 	}
 	if err := cfg.LogLevel.UnmarshalText([]byte(env("LOG_LEVEL", "info"))); err != nil {
 		return Config{}, errors.New("invalid LOG_LEVEL")
+	}
+	cfg.OSRMTimeout, err = time.ParseDuration(env("OSRM_TIMEOUT", "3s"))
+	if err != nil || cfg.OSRMTimeout <= 0 {
+		return Config{}, errors.New("OSRM_TIMEOUT must be a positive duration")
+	}
+	if cfg.OSRMBaseURL != "" {
+		provider, err := url.Parse(cfg.OSRMBaseURL)
+		if err != nil || (provider.Scheme != "http" && provider.Scheme != "https") ||
+			provider.Hostname() == "" || provider.User != nil || provider.RawQuery != "" ||
+			provider.ForceQuery || provider.Fragment != "" {
+			return Config{}, errors.New("OSRM_BASE_URL must be an HTTP or HTTPS URL without credentials, query or fragment")
+		}
 	}
 	return cfg, nil
 }
