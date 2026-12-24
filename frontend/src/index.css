@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+body {
+  font-family: Tahoma, Arial, sans-serif;
+  color: var(--color-slate-900);
+}
