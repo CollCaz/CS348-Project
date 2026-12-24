@@ -24,6 +24,31 @@ SQL files in `migrations/` are embedded in the binary, so rebuild after edits.
 with `{"status":"ok"}` when PostgreSQL responds and HTTP 503 during an outage.
 The server checks again on each request.
 
+## HTTP handlers
+
+Health is the only registered route so far. State-changing requests require
+one `Origin` header matching `APP_ORIGIN` exactly, including on login. The local
+default is `http://localhost:8080`. If you use a local development proxy,
+set `APP_ORIGIN` to the browser's origin and forward `/api` with that header intact.
+
+Use `internal/httpx` in handlers.
+
+- `ReadJSON(w, r, &input)` accepts one JSON object up to 64 KiB. Use a request
+  struct and validate required fields, allowed nulls and business rules separately.
+- `ParsePagination(r)` returns `page, limit, err`. Defaults are 1 and 20 with a
+  maximum limit of 100. Return HTTP 400 if either input helper fails.
+- `WriteJSON(w, status, value)` sends up to 4 MiB of JSON. Use an empty slice for
+  empty lists and HTTP 204 for a response without a body.
+- `WriteError(w, status, code, message, fields)` takes a public message and a
+  `map[string]string` of field errors or `nil`. HTTP 500 always uses a generic message.
+
+Once registered, login and report submission each allow 10 requests per minute
+per direct client IP. Tracking allows 60 across all references. Each action tracks
+up to 1,024 IPs in memory per window. Excess requests receive HTTP 429.
+Clients behind the same proxy share its limits.
+
+## Tests
+
 Run the Go tests independently of PostgreSQL with the on-demand tooling image.
 
 ```sh

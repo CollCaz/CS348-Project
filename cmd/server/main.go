@@ -12,6 +12,8 @@ import (
 
 	"github.com/CollCaz/CS348-Project/internal/config"
 	"github.com/CollCaz/CS348-Project/internal/database"
+	"github.com/CollCaz/CS348-Project/internal/httpx"
+	"github.com/CollCaz/CS348-Project/internal/middleware"
 )
 
 func main() {
@@ -41,7 +43,7 @@ func run(ctx context.Context) error {
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           routes(db.PingContext),
+		Handler:           routes(cfg.AppOrigin, db.PingContext),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -67,18 +69,20 @@ func run(ctx context.Context) error {
 	}
 }
 
-func routes(ping func(context.Context) error) http.Handler {
+func routes(origin string, ping func(context.Context) error) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		w.Header().Set("Content-Type", "application/json")
 		if err := ping(ctx); err != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			w.Write([]byte(`{"error":{"code":"service_unavailable","message":"Service not ready"}}`))
+			httpx.WriteError(w, http.StatusServiceUnavailable, "service_unavailable", "Service not ready", nil)
 			return
 		}
-		w.Write([]byte(`{"status":"ok"}`))
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	return mux
+
+	handler := middleware.RateLimit(mux)
+	handler = middleware.RequireOrigin(origin, handler)
+	handler = middleware.Recover(handler)
+	return middleware.LogRequests(slog.Default(), handler)
 }
