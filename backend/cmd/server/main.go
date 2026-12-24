@@ -87,7 +87,8 @@ func health(ping func(context.Context) error) http.HandlerFunc {
 func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/health", health(db.PingContext))
-	staff := auth.Handler{DB: db, CookieSecure: cfg.CookieSecure}
+	staff := auth.Handler{DB: db, CookieSecure: cfg.CookieSecure, SessionTTL: cfg.SessionTTL}
+	mux.Handle("POST /api/auth/login", http.HandlerFunc(staff.Login))
 	mux.Handle("POST /api/auth/logout", middleware.RequireSession(db, http.HandlerFunc(staff.Logout)))
 	mux.Handle("POST /api/auth/change-password", middleware.RequireSession(db, http.HandlerFunc(staff.ChangePassword)))
 	mux.Handle("GET /api/admin/audit-logs", middleware.RequireSession(db, audit.List(db), "admin"))

@@ -45,9 +45,13 @@ unset SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
 The command creates an active admin account when the email is unused. Repeating
 it with the same email and password succeeds without changes. It stops if the
 email belongs to another account or the password differs. Sign in through the
-frontend when available, or use the API after login is implemented.
+frontend when available, or use the API to sign in.
 
 ## HTTP handlers
+
+`POST /api/auth/login` accepts email and password, returns the active staff
+profile and sets an HTTP-only session cookie. Invalid credentials return the
+same 401 response.
 
 `POST /api/auth/logout` revokes the current session and clears its cookie.
 It returns HTTP 204 on success and HTTP 401 without a valid session.

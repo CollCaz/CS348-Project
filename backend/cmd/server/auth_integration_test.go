@@ -63,6 +63,52 @@ func TestLogout(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
+func TestLogin(t *testing.T) {
+	db := testutil.NewDB(t)
+	ctx := t.Context()
+	cfg := config.Config{AppOrigin: "http://localhost:8080", SessionTTL: time.Hour, CookieSecure: true}
+	hash, err := auth.HashPassword(" test password ")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO users (name,email,phone,password_hash,role,is_active) VALUES
+		('Officer','officer@example.org','123',$1,'officer',true),
+		('Inactive','inactive@example.org','456',$1,'admin',false)`, hash)
+	require.NoError(t, err)
+	handler := routes(cfg, db)
+	login := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(body))
+		req.Header.Set("Origin", cfg.AppOrigin)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, body := range []string{`{`, `{"email":"officer@example.org"}`, `{"email":"officer@example.org","password":"x","id":1}`} {
+		require.Equal(t, http.StatusBadRequest, login(body).Code)
+	}
+	for _, body := range []string{
+		`{"email":"missing@example.org","password":" test password "}`,
+		`{"email":"inactive@example.org","password":" test password "}`,
+		`{"email":"officer@example.org","password":"wrong password"}`,
+	} {
+		rec := login(body)
+		require.Equal(t, http.StatusUnauthorized, rec.Code)
+		require.JSONEq(t, `{"error":{"code":"invalid_credentials","message":"Invalid email or password"}}`, rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"email":"OFFICER@example.org","password":" test password "}`))
+	req.Header.Set("Origin", cfg.AppOrigin)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.JSONEq(t, `{"id":1,"name":"Officer","email":"officer@example.org","phone":"123","role":"officer","is_active":true}`, rec.Body.String())
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	require.NotEmpty(t, cookies[0].Value)
+	require.True(t, cookies[0].HttpOnly)
+	require.True(t, cookies[0].Secure)
+	var count int
+	require.NoError(t, db.GetContext(ctx, &count, "SELECT count(*) FROM sessions"))
+	require.Equal(t, 1, count)
+}
+
 func TestChangePasswordRoute(t *testing.T) {
 	db := testutil.NewDB(t)
 	ctx := t.Context()
