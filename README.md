@@ -55,12 +55,27 @@ Run the Go tests independently of PostgreSQL with the on-demand tooling image.
 docker compose run --rm --build tools go test ./...
 ```
 
-Run the PostgreSQL migration checks against the dedicated test database.
-Each test creates and removes its own schema, including its Goose history.
+Run the integration suite against the dedicated `ambulance_test` database.
 
 ```sh
 docker compose up -d --wait db
 docker compose run --rm --build tools go test -count=1 -tags=integration ./...
+```
+
+For database tests, put `//go:build integration` at the top of a separate
+`_test.go` file followed by a blank line. Import
+`github.com/CollCaz/CS348-Project/internal/testutil` and call
+`db := testutil.NewDB(t)` once per test. It returns a `*sqlx.DB` with a fresh
+schema and the real Goose migrations applied. Use unqualified table names.
+The helper closes the pool and removes the schema when the test finishes.
+It requires `TEST_DATABASE_URL` to point to `ambulance_test` and `DATABASE_URL`
+to point to a different database.
+
+Check Go code and list files that need formatting.
+
+```sh
+docker compose run --rm --build tools go vet -tags=integration ./...
+docker compose run --rm --build tools gofmt -l cmd internal migrations
 ```
 
 Stop the services with `docker compose down`. This preserves the database

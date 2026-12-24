@@ -1,69 +1,21 @@
 //go:build integration
 
-package database
+package database_test
 
 import (
-	"context"
-	"crypto/rand"
-	"fmt"
-	"os"
 	"testing"
-	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/CollCaz/CS348-Project/internal/database"
+	"github.com/CollCaz/CS348-Project/internal/testutil"
+	"github.com/CollCaz/CS348-Project/migrations"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/jmoiron/sqlx"
+	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/require"
 )
 
-// The migration test needs an empty schema so it can also check rollback.
-func migrationDB(t *testing.T) *sqlx.DB {
-	t.Helper()
-	testURL := os.Getenv("TEST_DATABASE_URL")
-	require.NotEmpty(t, testURL, "set TEST_DATABASE_URL to the dedicated ambulance_test database")
-	require.NotEmpty(t, os.Getenv("DATABASE_URL"), "set DATABASE_URL to the application database")
-	cfg, err := pgx.ParseConfig(testURL)
-	require.NoError(t, err)
-	app, err := pgx.ParseConfig(os.Getenv("DATABASE_URL"))
-	require.NoError(t, err)
-	require.Equal(t, "ambulance_test", cfg.Database)
-	require.NotEqual(t, app.Database, cfg.Database)
-
-	ctx := t.Context()
-	admin, err := pgx.ConnectConfig(ctx, cfg)
-	require.NoError(t, err)
-	t.Cleanup(func() { admin.Close(context.Background()) })
-	var database string
-	require.NoError(t, admin.QueryRow(ctx, "SELECT current_database()").Scan(&database))
-	require.Equal(t, cfg.Database, database)
-
-	var suffix [12]byte
-	rand.Read(suffix[:])
-	schema := fmt.Sprintf("test_%x", suffix)
-	quoted := pgx.Identifier{schema}.Sanitize()
-	_, err = admin.Exec(ctx, "CREATE SCHEMA "+quoted)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, err := admin.Exec(ctx, "DROP SCHEMA "+quoted+" CASCADE")
-		require.NoError(t, err)
-	})
-
-	cfg.RuntimeParams["search_path"] = schema
-	db := sqlx.NewDb(stdlib.OpenDB(*cfg), "pgx")
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	var current string
-	require.NoError(t, db.GetContext(ctx, &current, "SELECT current_schema()"))
-	require.Equal(t, schema, current)
-	return db
-}
-
 func TestInitialMigration(t *testing.T) {
-	db := migrationDB(t)
+	db := testutil.NewDB(t)
 	ctx := t.Context()
-	require.NoError(t, Migrate(ctx, db))
 
 	tables := []string{
 		"users", "ambulances", "responder_profiles", "emergency_reports",
@@ -83,25 +35,25 @@ func TestInitialMigration(t *testing.T) {
 	const ref = "12345678-1234-4123-8123-123456789abc"
 	_, err := db.ExecContext(ctx, insert, ref)
 	require.NoError(t, err)
-	require.NoError(t, Migrate(ctx, db))
+	require.NoError(t, database.Migrate(ctx, db))
 	var status string
 	require.NoError(t, db.GetContext(ctx, &status,
 		"SELECT status FROM emergency_reports WHERE reference = $1", ref))
 	require.Equal(t, "pending", status)
 
-	provider, err := migrationProvider(db)
+	provider, err := goose.NewProvider(goose.DialectPostgres, db.DB, migrations.Files,
+		goose.WithDisableGlobalRegistry(true))
 	require.NoError(t, err)
 	_, err = provider.Down(ctx)
 	require.NoError(t, err)
 	checkTables([]string{"goose_db_version"})
-	require.NoError(t, Migrate(ctx, db))
+	require.NoError(t, database.Migrate(ctx, db))
 	checkTables(tables)
 }
 
 func TestSchemaConstraints(t *testing.T) {
-	db := migrationDB(t)
+	db := testutil.NewDB(t)
 	ctx := t.Context()
-	require.NoError(t, Migrate(ctx, db))
 	exec := func(query string, args ...any) {
 		t.Helper()
 		_, err := db.ExecContext(ctx, query, args...)
