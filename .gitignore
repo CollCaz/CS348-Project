@@ -5,8 +5,8 @@
 .env.*
 !.env.example
 
-/bin/
-/server
-/seed
+/backend/bin/
+/backend/server
+/backend/seed
 *.test
 coverage.out

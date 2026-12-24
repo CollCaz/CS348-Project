@@ -7,7 +7,7 @@ services:
       POSTGRES_DB: ambulance
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+      - ./backend/docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ambulance", "-d", "ambulance"]
       interval: 5s
@@ -16,7 +16,7 @@ services:
 
   app:
     build:
-      context: .
+      context: ./backend
       target: app
     depends_on:
       db:
@@ -39,7 +39,7 @@ services:
   tools:
     profiles: ["tools"]
     build:
-      context: .
+      context: ./backend
       target: tooling
     environment:
       - DATABASE_URL

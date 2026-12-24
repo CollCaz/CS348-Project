@@ -2,6 +2,10 @@
 
 **Academic demo only.** Use synthetic data. This project cannot contact emergency services.
 
+The Go module, migrations and Dockerfile live in `backend/`. The `frontend/`
+directory is reserved for later. Run all Docker Compose commands from the
+repository root.
+
 ## Local backend
 
 Install Docker with Compose. Copy `.env.example` to `.env` and replace
@@ -19,7 +23,7 @@ Compose uses the server's default listen address `:8080` and publishes it
 only on `127.0.0.1:8080`. It waits for PostgreSQL before starting the app.
 The server validates its settings, allows up to 10 seconds for its initial
 database check and applies pending Goose migrations before serving requests.
-SQL files in `migrations/` are embedded in the binary, so rebuild after edits.
+SQL files in `backend/migrations/` are embedded in the binary, so rebuild after edits.
 [The readiness endpoint](http://localhost:8080/api/health) returns HTTP 200
 with `{"status":"ok"}` when PostgreSQL responds and HTTP 503 during an outage.
 The server checks again on each request.
@@ -31,7 +35,7 @@ one `Origin` header matching `APP_ORIGIN` exactly, including on login. The local
 default is `http://localhost:8080`. If you use a local development proxy,
 set `APP_ORIGIN` to the browser's origin and forward `/api` with that header intact.
 
-Use `internal/httpx` in handlers.
+Use `backend/internal/httpx` in handlers.
 
 - `ReadJSON(w, r, &input)` accepts one JSON object up to 64 KiB. Use a request
   struct and validate required fields, allowed nulls and business rules separately.
