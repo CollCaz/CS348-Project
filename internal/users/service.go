@@ -1,40 +1,34 @@
 package users
 
 // TODO 3.2 Sanad
-// Validate the inputs from model.go before writing anything
-//
 //   func createUser(ctx context.Context, db *sqlx.DB, actorID int64, in CreateInput) (User, error)
 //   func updateUser(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateInput) (User, error)
 //   func resetPassword(ctx context.Context, db *sqlx.DB, actorID, id int64, password string) error
 //
-// I'll provide these helpers in 2.1, 2.2 and 3.1
-//
+// I'll provide these in 2.1, 2.2 and 3.1
 //   auth.HashPassword(password string) (string, error)
 //   auth.RevokeSessions(ctx context.Context, tx *sqlx.Tx, userID int64) error
 //   audit.Append(ctx context.Context, tx *sqlx.Tx, actorID int64, action, entityType string, entityID int64) error
 //
-// Hash the password before opening the transaction for create or reset
-// Start each change with db.BeginTxx(ctx, nil) and check the error
-// Defer tx.Rollback() and use the same tx for the user, profile, sessions and audit
-// Revoke all the target user's sessions on deactivation or password reset
-// Audit user.create, user.update or user.reset_password with entity user and its ID
-// Return on the first error and check tx.Commit() before returning success
+// Validate inputs and hash new passwords before db.BeginTxx(ctx, nil)
+// Defer tx.Rollback() after a successful begin and check tx.Commit()
+// Keep the user, profile, session changes and audit in one tx
+// Revoke all target sessions on reset or deactivation
+// Audit user.create, user.update or user.reset_password against user and its ID
 //
-// Before disabling an admin lock all active admins in ID order
-// Recheck the count under lock and return 409 if this would disable the last one
-// For a paramedic lock the allocated ambulance then the profile then the user
-// Use FOR UPDATE and recheck the allocation after locking
-// Return 409 if the allocation changed or an active assignment blocks deactivation
+// Lock active admins in ID order and recheck before disabling one
+// Return 409 if this would disable the last admin
+// For paramedics lock ambulance then profile then user with FOR UPDATE
+// Recheck allocation under lock and return 409 for stale or blocked changes
 
 // TODO 3.4 Sanad
-//
 //   func setDuty(ctx context.Context, db *sqlx.DB, userID int64, in DutyInput) (Responder, error)
 //
-// Only admins can change allocation and only paramedics can change their own duty
-// Follow the same lock order for duty and allocation changes
-// When moving a paramedic lock both ambulances in ID order before the profile
-// Never take another paramedic's ambulance or give one paramedic two vehicles
-// Check active dispatch_assignments for the profile or either affected ambulance
-// Return 409 if busy when changing allocation or going off duty
-// Being on duty without an ambulance still leaves the paramedic unavailable
-// Include allocation in user.update and audit responder.duty with entity responder and its profile ID
+// Keep the same lock order for allocation and duty changes
+// For moves lock both ambulances in ID order before the profile
+// Keep allocation one to one and reject taking an allocated vehicle
+// Check active dispatch_assignments for the profile and either vehicle
+// If busy return 409 on reallocation, removal, deactivation or going off duty
+// On duty without a vehicle still means unavailable
+// Include allocation in user.update
+// Audit responder.duty against entity responder and its profile ID

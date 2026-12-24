@@ -1,52 +1,41 @@
 package reports
 
 // TODO 4.1 Amjad
-//
 //   func submit(ctx context.Context, db *sqlx.DB, in SubmitInput) (Receipt, error)
 //
-// Validate the input from model.go before writing anything
-// Generate a UUID v4 in Go using crypto/rand before inserting the report
-// The database has no default for reference and the caller can't supply it
+// Validate input and generate reference as a UUID v4 with crypto/rand
+// Reject client references and supply the UUID on insert
 //
-// For submission, review and cancellation use db.BeginTxx(ctx, nil) and check the error
-// Defer tx.Rollback() and use the same tx for every step
-// Return on the first error and check tx.Commit() before returning success
-//
-// Call insertReport then AppendHistory with pending and a nil actor in the same tx
-// I'll use that report ID in the same tx to notify active officers in 9.1
-// Skip staff audit for anonymous submission
+// For all writes use db.BeginTxx(ctx, nil) and check the error
+// Defer tx.Rollback() and check tx.Commit() before returning success
+// Keep insertReport and AppendHistory together with pending status and nil actor
+// Skip staff audit here and I'll notify active officers in the same tx in 9.1
 
 // TODO 4.2 Amjad
-// Validate the UUID format before calling track
-// Never include the reference, phone, description or location in logs or errors
+// Validate the UUID before calling track
+// Keep references, phones, descriptions and locations out of logs and errors
 
 // TODO 4.3 Amjad
-// Validate the filters against model.go before calling listReports
-// Pass the signed in user to reportDetail and never accept an owner ID from the client
+// Validate Filters before listReports and use only the session user for reportDetail
 
 // TODO 4.4 Amjad
-//
 //   func review(ctx context.Context, db *sqlx.DB, officerID, id int64, in ReviewInput) (Summary, error)
 //
-// I'll provide this helper in 3.1
-//
+// I'll provide this in 3.1
 //   audit.Append(ctx context.Context, tx *sqlx.Tx, actorID int64, action, entityType string, entityID int64) error
 //
-// The officer confirms or corrects the category and chooses priority manually
-// Validate both before starting the transaction then call LockReport first
+// The officer confirms or corrects category and selects priority manually
+// Validate both then use LockReport first in the transaction
 // Only pending can move to reviewed
-// Call saveReview then AppendHistory with reviewed and the officer's user ID
-// Audit report.review with entity report and its ID in the same tx
-// Use one package error ErrConflict for blocked transitions
-// Roll back the whole change if any step fails including history or audit
+// Keep saveReview, AppendHistory and audit together using the officer's ID
+// Audit report.review against entity report and its ID
+// Return ErrConflict on blocked transitions and roll back on any failure
 
 // TODO 4.5 Amjad
-//
 //   func cancel(ctx context.Context, db *sqlx.DB, actorID, id int64) (Summary, error)
 //
-// LockReport first and only cancel pending or reviewed reports in this task
-// Use SetStatus with cancelled and audit report.cancel in the same tx
-// SetStatus already writes the history entry
-// Return ErrConflict for other states and never delete a report
-// I'll handle assigned reports in 5.5 by closing the assignment in the same tx
-// I'll also handle dispatch progress and wire the notifications
+// LockReport first and only cancel pending or reviewed reports
+// SetStatus writes cancelled and history together
+// Audit report.cancel in the same tx and never delete reports
+// Return ErrConflict for other states
+// I'll handle assigned reports and their active assignments in 5.5

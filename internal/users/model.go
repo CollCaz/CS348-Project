@@ -1,32 +1,26 @@
 package users
 
 // TODO 3.2 Sanad
-// Start with the inputs and validation while I finish the shared helpers
-// Keep your changes in users and ambulances and ask me if a contract is missing
-//
 // User returns id, name, email, phone, role and is_active
-// Use int64 for IDs and snake_case for JSON
-// Keep passwords and hashes out of responses and logs
+// Use int64 IDs and snake_case JSON
+// Never return or log passwords or hashes
 //
-// CreateInput needs name, email, phone, password and role
-// The roles are admin, officer and paramedic
-// UpdateInput accepts name, email, phone and is_active
-// All four are optional and false must work for is_active
-// ResetPasswordInput only takes new_password
+// CreateInput requires name, email, phone, password and role
+// Roles are admin, officer and paramedic
+// UpdateInput accepts name, email, phone and is_active including false
+// ResetPasswordInput only accepts new_password
 //
-// Trim ordinary text and lowercase the email before validating it
-// Check for a valid email and a name between 2 and 100 characters
-// Phone needs 3 to 20 characters with digits and an optional leading +
-// Allow spaces, dashes and parentheses
-// Passwords need 8 to 128 characters and should never be trimmed
+// Trim text except passwords and lowercase email before validation
+// Require a valid email, name of 2 to 100 characters and password of 8 to 128
+// Phone needs 3 to 20 characters with digits
+// Allow a leading + and spaces, dashes or parentheses
 
 // TODO 3.4 Sanad
-// Add responder to User for paramedics only
-// Responder returns the profile id, duty_status and ambulance
-// Set ambulance to an object with id and unit_number or null if unallocated
-// I'll use the same Responder for GET /api/auth/me
+// Only paramedics get responder in User
+// Responder has the profile id, duty_status and ambulance
+// Return ambulance as id and unit_number or null
+// I'll reuse Responder for GET /api/auth/me
 //
-// Add ambulance_id to UpdateInput for paramedics only
-// Omitted keeps the current allocation and null removes it
-// A positive ID sets it so keep track of whether the field was sent
-// DutyInput only takes duty_status which is on_duty or off_duty
+// For paramedics UpdateInput also accepts ambulance_id
+// Omit to keep, send null to clear or a positive ID to allocate
+// DutyInput takes duty_status only, either on_duty or off_duty

@@ -1,34 +1,30 @@
 package users
 
 // TODO 3.2 Sanad
-// I'll register the routes and handle session and origin checks
-// Use Handler with DB *sqlx.DB and these methods taking (w http.ResponseWriter, r *http.Request)
+// I'll handle registration, sessions and origin checks
+// Use Handler with DB *sqlx.DB and methods taking (w http.ResponseWriter, r *http.Request)
 //
-//   List           GET   /api/users
-//   Create         POST  /api/users
-//   Update         PATCH /api/users/{id}
-//   ResetPassword  POST  /api/users/{id}/reset-password
+//   List           GET   /api/users                      200 page
+//   Create         POST  /api/users                      201 User
+//   Update         PATCH /api/users/{id}                 200 User
+//   ResetPassword  POST  /api/users/{id}/reset-password  200 {}
 //
-// All four are admin only
+// All four require admin access
 // I'll provide auth.CurrentUser(ctx context.Context) (auth.User, bool) in 2.3
-// Use its ID and Role for the actor and the positive path ID for the target
-// Use the shared httpx helpers from 1.6 for JSON, pagination and errors
-// Reject malformed or oversized bodies, extra JSON, unknown fields and empty patches
-// Reject null except for ambulance_id and never accept a role change
+// Use the session user's ID and Role for the actor and a positive path ID for the target
 //
-// List accepts optional role and active filters and positive page and limit
-// Default to page 1 and limit 20 with a maximum limit of 100
-// Return items, page, limit and total with an empty array when there are no matches
-// Return 201 with User on create and 200 with User on update
-// Return 200 with an empty JSON object on reset
+// Use httpx from 1.6 for JSON, pagination and errors
+// Reject malformed or oversized bodies, wrong types, unknown fields and extra JSON
+// List accepts optional role and active filters
+// Page and limit must be positive and default to 1 and 20 with a maximum limit of 100
+// Return items, page, limit and total with [] for empty items
 //
-// Use 400 for invalid input and 401 for a missing session
-// Use 403 for the wrong role and 404 for a missing user or ambulance
-// Use 409 for duplicate email, allocation conflicts and blocked changes
-// Keep unexpected errors generic with 500
+// 400 for invalid input including empty patches, role changes and nulls except ambulance_id
+// 401 without a session and 403 for the wrong role
+// 404 for missing users or ambulances and 409 for duplicate emails or blocked changes
+// Keep 500 errors generic
 
 // TODO 3.4 Sanad
-// Add SetDuty with the same handler signature for PUT /api/responders/me/duty
-// Only accept a paramedic's own duty change using the session user ID
-// Return 200 with the updated Responder
-// Use the existing staff update for allocation and keep it admin only
+//   SetDuty  PUT /api/responders/me/duty  200 Responder
+// Paramedics can only change their own duty using their session user ID
+// Keep allocation in the admin PATCH
