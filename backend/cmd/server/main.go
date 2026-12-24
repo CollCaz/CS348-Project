@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -92,9 +95,44 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux.Handle("POST /api/auth/logout", middleware.RequireSession(db, http.HandlerFunc(staff.Logout)))
 	mux.Handle("POST /api/auth/change-password", middleware.RequireSession(db, http.HandlerFunc(staff.ChangePassword)))
 	mux.Handle("GET /api/admin/audit-logs", middleware.RequireSession(db, audit.List(db), "admin"))
+	mux.Handle("/", spa("/web"))
 
 	handler := middleware.RateLimit(mux)
 	handler = middleware.RequireOrigin(cfg.AppOrigin, handler)
 	handler = middleware.Recover(handler)
 	return middleware.LogRequests(slog.Default(), handler)
+}
+
+func spa(root string) http.Handler {
+	files := http.FileServer(http.Dir(root))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if name == "" {
+			name = "index.html"
+		}
+		file := filepath.Join(root, filepath.FromSlash(name))
+		if info, err := os.Stat(file); err == nil && !info.IsDir() {
+			files.ServeHTTP(w, r)
+			return
+		}
+		if path.Ext(name) != "" {
+			http.NotFound(w, r)
+			return
+		}
+
+		fallback := r.Clone(r.Context())
+		fallback.URL.Path = "/"
+		fallback.URL.RawPath = ""
+		files.ServeHTTP(w, fallback)
+	})
 }

@@ -16,7 +16,8 @@ services:
 
   app:
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
       target: app
     depends_on:
       db:
@@ -39,7 +40,8 @@ services:
   tools:
     profiles: ["tools"]
     build:
-      context: ./backend
+      context: .
+      dockerfile: backend/Dockerfile
       target: tooling
     environment:
       - DATABASE_URL

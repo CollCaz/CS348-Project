@@ -1,7 +1,7 @@
-import { useEffect } from "react";
-import { Link, Route, Routes, useLocation } from "react-router";
-import { useState } from "react";
-import { getHealth } from "./api";
+import { useEffect, useState } from "react";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router";
+import { ApiRequestError, changePassword, getCurrentUser, getHealth, login, logout, type StaffUser } from "./api";
+import { AdminConsole, OfficerReports, ParamedicTools, PublicInformation, PublicReports, StaffTools } from "./Features";
 
 const sections = [
   {
@@ -74,6 +74,29 @@ function Header() {
   );
 }
 
+function StaffNavigation({ user }: { user: StaffUser }) {
+  const links =
+    user.role === "paramedic"
+      ? [{ to: "/staff/assignments", label: "مهامي" }]
+      : user.role === "officer"
+        ? [{ to: "/staff/reports", label: "البلاغات" }]
+        : [
+            { to: "/staff/reports", label: "البلاغات" },
+            { to: "/staff/admin", label: "الإدارة" },
+          ];
+  links.push({ to: "/staff/notifications", label: "الإشعارات" });
+
+  return (
+    <nav aria-label="خدمات الموظفين" className="mt-6 flex flex-wrap gap-x-5 gap-y-2">
+      {links.map(({ to, label }) => (
+        <Link key={to} to={to} className="font-semibold text-teal-800 underline">
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 function ServiceDirectory() {
   const [health, setHealth] = useState<"loading" | "ok" | "unavailable">("loading");
 
@@ -91,7 +114,7 @@ function ServiceDirectory() {
     <>
       <h1 className="text-2xl font-bold">دليل الخدمات</h1>
       <p className="mt-2 text-slate-600">
-        هذه الخدمات قيد التطوير وغير متاحة للاستخدام حاليًا.
+        هذه نسخة تجريبية، وقد لا تتوفر بعض الخدمات حتى تكتمل نقاط اتصال الخادم.
       </p>
       <p role="status" className="mt-3 text-sm text-slate-600">
         {health === "loading" && "جارٍ التحقق من اتصال النظام…"}
@@ -111,6 +134,11 @@ function ServiceDirectory() {
               {title}
             </h2>
             <p className="mt-1 text-slate-700">{description}</p>
+            <p className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+              {id === "reports" && <Link className="font-semibold text-teal-800 underline" to="/reports">تقديم بلاغ أو متابعة بلاغ</Link>}
+              {id === "information" && <Link className="font-semibold text-teal-800 underline" to="/information">عرض معلومات التبرع والإرشادات</Link>}
+              {id === "staff" && <Link className="font-semibold text-teal-800 underline" to="/staff/login">دخول الموظفين</Link>}
+            </p>
           </section>
         ))}
       </div>
@@ -118,8 +146,112 @@ function ServiceDirectory() {
   );
 }
 
+function StaffGate({ user, loading, roles, children }: { user: StaffUser | null; loading: boolean; roles: StaffUser["role"][]; children: React.ReactNode }) {
+  if (loading) return <p role="status">جارٍ التحقق من الجلسة…</p>;
+  if (!user) return <Navigate to="/staff/login" replace />;
+  if (!roles.includes(user.role)) return <Navigate to="/staff" replace />;
+  return <>{children}</>;
+}
+
+function StaffHome({ user, onLogout, onPasswordChanged }: { user: StaffUser; onLogout: () => Promise<void>; onPasswordChanged: () => void }) {
+  return <section>
+    <h1 className="text-2xl font-bold">مرحبًا، {user.name}</h1>
+    <p className="mt-2">نوع الحساب: {({ admin: "مدير", officer: "موظف", paramedic: "مسعف" })[user.role]}</p>
+    <StaffNavigation user={user} />
+    <AccountSettings onLogout={onLogout} onPasswordChanged={onPasswordChanged} />
+  </section>;
+}
+
+function AccountSettings({ onLogout, onPasswordChanged }: { onLogout: () => Promise<void>; onPasswordChanged: () => void }) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement);
+    setBusy(true); setMessage("");
+    try {
+      await changePassword(String(form.get("current_password")), String(form.get("new_password")));
+      setMessage("تم تغيير كلمة المرور. سجّل الدخول مجددًا.");
+      formElement.reset();
+      onPasswordChanged();
+    } catch (error) { setMessage(error instanceof Error ? error.message : "تعذّر تغيير كلمة المرور."); }
+    finally { setBusy(false); }
+  }
+  return <details className="mt-8 border-t border-slate-200 pt-4"><summary className="cursor-pointer font-semibold">إعدادات الحساب</summary>
+    <form onSubmit={submit} className="form-grid mt-4 max-w-xl"><label>كلمة المرور الحالية<input required type="password" autoComplete="current-password" name="current_password" className="form-input" /></label><label>كلمة المرور الجديدة<input required type="password" autoComplete="new-password" minLength={8} maxLength={128} name="new_password" className="form-input" /></label><button className="action" disabled={busy}>تغيير كلمة المرور</button>{message && <p role="status">{message}</p>}</form>
+    <button className="mt-4 rounded border border-slate-400 px-4 py-2 font-semibold" onClick={() => void onLogout()}>تسجيل الخروج</button>
+  </details>;
+}
+
+function StaffLogin({ onLogin }: { onLogin: (user: StaffUser) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      const user = await login(email, password);
+      onLogin(user);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذّر تسجيل الدخول.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section className="max-w-md">
+      <h1 className="text-2xl font-bold">دخول الموظفين</h1>
+      <form className="mt-6 space-y-4" onSubmit={submit}>
+        <label className="block">
+          <span className="font-semibold">البريد الإلكتروني</span>
+          <input className="mt-1 block w-full rounded border border-slate-400 px-3 py-2" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="block">
+          <span className="font-semibold">كلمة المرور</span>
+          <input className="mt-1 block w-full rounded border border-slate-400 px-3 py-2" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button className="rounded bg-teal-800 px-4 py-2 font-semibold text-white disabled:opacity-60" disabled={submitting}>
+          {submitting ? "جارٍ تسجيل الدخول…" : "تسجيل الدخول"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
 export default function App() {
   const location = useLocation();
+  const [user, setUser] = useState<StaffUser | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionError, setSessionError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getCurrentUser(controller.signal)
+      .then(setUser)
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted && (!(reason instanceof ApiRequestError) || reason.status !== 401)) {
+          setSessionError(reason instanceof Error ? reason.message : "تعذّر التحقق من الجلسة.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSessionLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function signOut() {
+    try { await logout(); setUser(null); setSessionError(""); }
+    catch (error) { setSessionError(error instanceof Error ? error.message : "تعذّر تسجيل الخروج."); }
+  }
+  function passwordChanged() {
+    setUser(null);
+    setSessionError("");
+  }
 
   useEffect(() => {
     if (location.hash) {
@@ -146,6 +278,33 @@ export default function App() {
       >
         <Routes>
           <Route path="/" element={<ServiceDirectory />} />
+          <Route path="/reports" element={<PublicReports />} />
+          <Route path="/information" element={<PublicInformation />} />
+          <Route path="/staff/login" element={sessionLoading ? <p role="status">جارٍ التحقق من الجلسة…</p> : user ? <Navigate to="/staff" replace /> : <StaffLogin onLogin={(authenticated) => { setUser(authenticated); setSessionError(""); }} />} />
+          <Route
+            path="/staff"
+            element={
+              <StaffGate user={user} loading={sessionLoading} roles={["admin", "officer", "paramedic"]}>
+                {user && <StaffHome user={user} onLogout={signOut} onPasswordChanged={passwordChanged} />}
+              </StaffGate>
+            }
+          />
+          <Route
+            path="/staff/reports"
+            element={<StaffGate user={user} loading={sessionLoading} roles={["admin", "officer"]}><OfficerReports /></StaffGate>}
+          />
+          <Route
+            path="/staff/assignments"
+            element={<StaffGate user={user} loading={sessionLoading} roles={["paramedic"]}>{user && <ParamedicTools user={user} />}</StaffGate>}
+          />
+          <Route
+            path="/staff/admin"
+            element={<StaffGate user={user} loading={sessionLoading} roles={["admin"]}><AdminConsole /></StaffGate>}
+          />
+          <Route
+            path="/staff/notifications"
+            element={<StaffGate user={user} loading={sessionLoading} roles={["admin", "officer", "paramedic"]}>{user && <StaffTools user={user} />}</StaffGate>}
+          />
           <Route
             path="*"
             element={
@@ -161,6 +320,7 @@ export default function App() {
             }
           />
         </Routes>
+        {sessionError && location.pathname.startsWith("/staff") && <p role="alert" className="mt-5 rounded bg-red-50 p-3 text-red-900">تعذّر التحقق من جلسة الموظف: {sessionError}</p>}
       </main>
     </>
   );

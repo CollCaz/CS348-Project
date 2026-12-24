@@ -2,9 +2,8 @@
 
 **Academic demo only.** Use synthetic data. This project cannot contact emergency services.
 
-The Go module, migrations and Dockerfile live in `backend/`. The `frontend/`
-directory is reserved for later. Run all Docker Compose commands from the
-repository root.
+The Go module, migrations and Dockerfile live in `backend/`; the React app is
+in `frontend/`. Run all Docker Compose commands from the repository root.
 
 ## Local backend
 
@@ -20,13 +19,24 @@ PostgreSQL creates `ambulance` and the dedicated `ambulance_test` database
 when it initializes the volume. It has no published host port.
 
 Compose uses the server's default listen address `:8080` and publishes it
-only on `127.0.0.1:8080`. It waits for PostgreSQL before starting the app.
+only on `127.0.0.1:8080`. The app serves the compiled frontend and API from the
+same origin. Client-side routes fall back to the frontend index, while unknown
+`/api` routes remain HTTP 404. Compose waits for PostgreSQL before starting the app.
 The server validates its settings, allows up to 10 seconds for its initial
 database check and applies pending Goose migrations before serving requests.
 SQL files in `backend/migrations/` are embedded in the binary, so rebuild after edits.
 [The readiness endpoint](http://localhost:8080/api/health) returns HTTP 200
 with `{"status":"ok"}` when PostgreSQL responds and HTTP 503 during an outage.
 The server checks again on each request.
+
+For frontend development with Vite on `http://localhost:5173`, run:
+
+```sh
+docker compose -f compose.yaml -f frontend/compose.dev.yaml up --build
+```
+
+The override changes the app origin and exposes Vite only on loopback. The
+production-style Compose setup serves the built frontend at `http://localhost:8080`.
 
 ## Seed the first administrator
 
@@ -45,7 +55,7 @@ unset SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
 The command creates an active admin account when the email is unused. Repeating
 it with the same email and password succeeds without changes. It stops if the
 email belongs to another account or the password differs. Sign in through the
-frontend when available, or use the API to sign in.
+frontend at `http://localhost:8080` when staff routes are registered, or use the API.
 
 ## HTTP handlers
 
