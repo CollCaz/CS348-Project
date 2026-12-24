@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/CollCaz/CS348-Project/internal/audit"
+	"github.com/CollCaz/CS348-Project/internal/notifications"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 )
@@ -102,6 +103,9 @@ func submit(ctx context.Context, db *sqlx.DB, in SubmitInput) (Receipt, error) {
 		return Receipt{}, err
 	}
 	if err := AppendHistory(ctx, tx, id, receipt.Status, nil); err != nil {
+		return Receipt{}, err
+	}
+	if err := notifications.NotifyNewReport(ctx, tx, id); err != nil {
 		return Receipt{}, err
 	}
 	if err := tx.Commit(); err != nil {

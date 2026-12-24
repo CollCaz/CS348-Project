@@ -109,11 +109,23 @@ func TestSubmitStoresReport(t *testing.T) {
 	require.Equal(t, 1, count(t, db, "status_history"))
 	require.Equal(t, 1, count(t, db, "status_history WHERE report_id = 1 AND status = 'pending' AND changed_by IS NULL"))
 	require.Zero(t, count(t, db, "audit_logs"))
+	require.Equal(t, 2, count(t, db, "notifications WHERE report_id = 1 AND message = 'New report' AND read_at IS NULL"))
 
 	w = send(h, auth.User{}, "POST", "/api/reports", validReport)
 	require.Equal(t, http.StatusCreated, w.Code)
 	require.NotEqual(t, first.Reference, decode[Receipt](t, w.Body.String()).Reference)
 	require.Equal(t, 1, count(t, db, "report_locations WHERE report_id = 2 AND accuracy IS NULL AND address IS NULL"))
+}
+
+func TestSubmitRollsBackWhenNotificationFails(t *testing.T) {
+	db := newDB(t)
+	exec(t, db, "ALTER TABLE notifications ADD CONSTRAINT forced_failure CHECK (false)")
+	w := send(Handler{DB: db}, auth.User{}, "POST", "/api/reports", validReport)
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	require.Equal(t, 0, count(t, db, "emergency_reports"))
+	require.Equal(t, 0, count(t, db, "report_locations"))
+	require.Equal(t, 0, count(t, db, "status_history"))
+	require.Equal(t, 0, count(t, db, "notifications"))
 }
 
 type zeroReader struct{}

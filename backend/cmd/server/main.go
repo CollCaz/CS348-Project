@@ -19,6 +19,8 @@ import (
 	"github.com/CollCaz/CS348-Project/internal/database"
 	"github.com/CollCaz/CS348-Project/internal/httpx"
 	"github.com/CollCaz/CS348-Project/internal/middleware"
+	"github.com/CollCaz/CS348-Project/internal/notifications"
+	"github.com/CollCaz/CS348-Project/internal/reports"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -91,6 +93,16 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/health", health(db.PingContext))
 	staff := auth.Handler{DB: db, CookieSecure: cfg.CookieSecure, SessionTTL: cfg.SessionTTL}
+	reportHandlers := reports.Handler{DB: db}
+	mux.HandleFunc("POST /api/reports", reportHandlers.Submit)
+	mux.HandleFunc("GET /api/tracking/{reference}", reportHandlers.Track)
+	mux.Handle("GET /api/reports", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.List), "admin", "officer"))
+	mux.Handle("GET /api/reports/{id}", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.Get), "admin", "officer", "paramedic"))
+	mux.Handle("POST /api/reports/{id}/review", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.Review), "officer"))
+	mux.Handle("POST /api/reports/{id}/cancel", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.Cancel), "admin", "officer"))
+	notificationHandlers := notifications.Handler{DB: db}
+	mux.Handle("GET /api/notifications", middleware.RequireSession(db, http.HandlerFunc(notificationHandlers.List)))
+	mux.Handle("PATCH /api/notifications/{id}/read", middleware.RequireSession(db, http.HandlerFunc(notificationHandlers.MarkRead)))
 	mux.Handle("POST /api/auth/login", http.HandlerFunc(staff.Login))
 	mux.Handle("POST /api/auth/logout", middleware.RequireSession(db, http.HandlerFunc(staff.Logout)))
 	mux.Handle("POST /api/auth/change-password", middleware.RequireSession(db, http.HandlerFunc(staff.ChangePassword)))
