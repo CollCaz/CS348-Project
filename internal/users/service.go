@@ -7,18 +7,18 @@ package users
 //   func updateUser(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateInput) (User, error)
 //   func resetPassword(ctx context.Context, db *sqlx.DB, actorID, id int64, password string) error
 //
-// I'll provide these helpers in 1.5, 2.1, 2.2 and 3.1
+// I'll provide these helpers in 2.1, 2.2 and 3.1
 //
-//   database.WithTx(ctx context.Context, db *sqlx.DB, fn func(*sqlx.Tx) error) error
 //   auth.HashPassword(password string) (string, error)
 //   auth.RevokeSessions(ctx context.Context, tx *sqlx.Tx, userID int64) error
 //   audit.Append(ctx context.Context, tx *sqlx.Tx, actorID int64, action, entityType string, entityID int64) error
 //
 // Hash the password before opening the transaction for create or reset
-// Use one transaction per change including profile creation and audit
+// Start each change with db.BeginTxx(ctx, nil) and check the error
+// Defer tx.Rollback() and use the same tx for the user, profile, sessions and audit
 // Revoke all the target user's sessions on deactivation or password reset
 // Audit user.create, user.update or user.reset_password with entity user and its ID
-// Return any error so the whole change rolls back and check the commit result
+// Return on the first error and check tx.Commit() before returning success
 //
 // Before disabling an admin lock all active admins in ID order
 // Recheck the count under lock and return 409 if this would disable the last one

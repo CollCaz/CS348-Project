@@ -6,17 +6,18 @@ package ambulances
 //   func createAmbulance(ctx context.Context, db *sqlx.DB, actorID int64, in CreateInput) (Ambulance, error)
 //   func updateAmbulance(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateInput) (Ambulance, error)
 //
-// I'll provide these helpers in 1.5 and 3.1
+// I'll provide this helper in 3.1
 //
-//   database.WithTx(ctx context.Context, db *sqlx.DB, fn func(*sqlx.Tx) error) error
 //   audit.Append(ctx context.Context, tx *sqlx.Tx, actorID int64, action, entityType string, entityID int64) error
 //
+// Start each change with db.BeginTxx(ctx, nil) and check the error
+// Defer tx.Rollback() and use the same tx for checks, writes and audit
 // Lock the ambulance with FOR UPDATE before editing it
 // Check for an active dispatch_assignments row before taking it out of service
 // Return 409 if it's in use or if a unit or plate number is taken
 // Keep the vehicle record even when it's out of service
 // Audit ambulance.create or ambulance.update with entity ambulance and its ID
-// Use the same tx for the change and audit and propagate errors including commit failures
+// Return on the first error and check tx.Commit() before returning success
 
 // TODO 3.5 Sanad
 //

@@ -8,14 +8,13 @@ package reports
 // Generate a UUID v4 in Go using crypto/rand before inserting the report
 // The database has no default for reference and the caller can't supply it
 //
-// I'll provide this helper in 1.5
-//
-//   database.WithTx(ctx context.Context, db *sqlx.DB, fn func(*sqlx.Tx) error) error
+// For submission, review and cancellation use db.BeginTxx(ctx, nil) and check the error
+// Defer tx.Rollback() and use the same tx for every step
+// Return on the first error and check tx.Commit() before returning success
 //
 // Call insertReport then AppendHistory with pending and a nil actor in the same tx
 // I'll use that report ID in the same tx to notify active officers in 9.1
 // Skip staff audit for anonymous submission
-// Propagate write and commit errors and only return the Receipt after commit
 
 // TODO 4.2 Amjad
 // Validate the UUID format before calling track
@@ -34,7 +33,7 @@ package reports
 //   audit.Append(ctx context.Context, tx *sqlx.Tx, actorID int64, action, entityType string, entityID int64) error
 //
 // The officer confirms or corrects the category and chooses priority manually
-// Validate both then lock the report first with LockReport inside WithTx
+// Validate both before starting the transaction then call LockReport first
 // Only pending can move to reviewed
 // Call saveReview then AppendHistory with reviewed and the officer's user ID
 // Audit report.review with entity report and its ID in the same tx

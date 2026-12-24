@@ -26,17 +26,3 @@ func Open(ctx context.Context, databaseURL string) (*sqlx.DB, error) {
 	}
 	return db, nil
 }
-
-// WithTx commits when fn succeeds and rolls back if fn returns an error or panics.
-func WithTx(ctx context.Context, db *sqlx.DB, fn func(*sqlx.Tx) error) error {
-	tx, err := db.BeginTxx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
-}

@@ -9,16 +9,16 @@ package donations
 //
 //   func createDonation(ctx context.Context, db *sqlx.DB, actorID int64, in CreateInput) (Donation, error)
 //
-// I'll provide these helpers in 1.5 and 3.1
+// I'll provide this helper in 3.1
 //
-//   database.WithTx(ctx context.Context, db *sqlx.DB, fn func(*sqlx.Tx) error) error
 //   audit.Append(ctx context.Context, tx *sqlx.Tx, actorID int64, action, entityType string, entityID int64) error
 //
 // Validate the fields in model.go before opening the transaction
-// Use the same tx for the insert and audit so both roll back on failure
+// Start with db.BeginTxx(ctx, nil) and check the error
+// Defer tx.Rollback() and use the same tx for the insert and audit
 // Audit donation.create with entity donation and the new request ID
 // Keep phone numbers and request details out of logs
-// Only return the saved request after a successful commit
+// Return on the first error and only return the saved request if tx.Commit() succeeds
 
 // TODO 6.3 Sanad
 //
