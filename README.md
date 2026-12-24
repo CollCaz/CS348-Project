@@ -54,6 +54,20 @@ per direct client IP. Tracking allows 60 across all references. Each action trac
 up to 1,024 IPs in memory per window. Excess requests receive HTTP 429.
 Clients behind the same proxy share its limits.
 
+## Staff audit events
+
+Admins can use `GET /api/admin/audit-logs` to list events newest first.
+Combine exact filters for `user_id` (the actor), `action`, `entity_type` and
+`entity_id` (the target). For example, `?user_id=5&entity_type=user&entity_id=9`
+shows actions by staff member 5 on account 9. Pagination defaults to
+`page=1&limit=20` with a maximum limit of 100.
+
+Call `audit.Append(ctx, tx, actorID, action, entityType, entityID)` before
+committing a staff change. Pass the same transaction and the signed-in user's
+ID. For example, an admin editing another account uses `user.update`, `user`
+and the edited account's ID. Keep personal data out of the labels. Return
+any error so the change rolls back with its audit entry.
+
 ## Tests
 
 Run the Go tests independently of PostgreSQL with the on-demand tooling image.

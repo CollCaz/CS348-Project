@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CollCaz/CS348-Project/internal/audit"
 	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/CollCaz/CS348-Project/internal/config"
 	"github.com/CollCaz/CS348-Project/internal/database"
@@ -88,6 +89,7 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux.Handle("GET /api/health", health(db.PingContext))
 	staff := auth.Handler{DB: db, CookieSecure: cfg.CookieSecure}
 	mux.Handle("POST /api/auth/logout", middleware.RequireSession(db, http.HandlerFunc(staff.Logout)))
+	mux.Handle("GET /api/admin/audit-logs", middleware.RequireSession(db, audit.List(db), "admin"))
 
 	handler := middleware.RateLimit(mux)
 	handler = middleware.RequireOrigin(cfg.AppOrigin, handler)
