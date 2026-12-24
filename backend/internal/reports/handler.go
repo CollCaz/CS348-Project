@@ -1,35 +1,183 @@
 package reports
 
-// TODO 4.1 Amjad
-// I'll register the routes, check origins and rate limit both public routes
-// Use Handler with DB *sqlx.DB and methods taking (w http.ResponseWriter, r *http.Request)
-//
-//   Submit  POST /api/reports  public  201 Receipt
-//
-// Use httpx from 1.6 for JSON, pagination and errors
-// Reject malformed or oversized bodies, wrong types, unknown fields and extra JSON
-// 400 for invalid input, 409 for duplicate references, 429 for rate limits and generic 500 otherwise
+import (
+	"database/sql"
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
 
-// TODO 4.2 Amjad
-//   Track  GET /api/tracking/{reference}  public  200 Tracking
-// Return 400 for malformed UUIDs and 404 for unknown ones
+	"github.com/CollCaz/CS348-Project/internal/auth"
+	"github.com/CollCaz/CS348-Project/internal/httpx"
+	"github.com/jmoiron/sqlx"
+)
 
-// TODO 4.3 Amjad
-//   List  GET /api/reports       admin or officer  200 page
-//   Get   GET /api/reports/{id}  admin, officer or assigned paramedic  200 Detail
-//
-// I'll provide auth.CurrentUser(ctx context.Context) (auth.User, bool) in 2.3
-// Use the session user's ID and Role and positive int64 path IDs
-// 401 without a session and 403 for the wrong role
-// 404 for missing reports or paramedics without an active assignment to this report
-//
-// List supports Filters with positive page and limit defaulting to 1 and 20
-// Limit can't exceed 100
-// Return items, page, limit and total with [] for empty items
+type Handler struct {
+	DB *sqlx.DB
+}
 
-// TODO 4.4 Amjad
-//   Review  POST /api/reports/{id}/review  officer only  200 Summary
-// Decode ReviewInput and map ErrConflict to 409 for review and cancellation
+func (h Handler) Submit(w http.ResponseWriter, r *http.Request) {
+	var in SubmitInput
+	if err := httpx.ReadJSON(w, r, &in); err != nil {
+		writeError(w, errInvalidInput)
+		return
+	}
+	receipt, err := submit(r.Context(), h.DB, in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, receipt)
+}
 
-// TODO 4.5 Amjad
-//   Cancel  POST /api/reports/{id}/cancel  admin or officer  200 Summary
+func (h Handler) Track(w http.ResponseWriter, r *http.Request) {
+	reference := r.PathValue("reference")
+	if !referencePattern.MatchString(reference) {
+		writeError(w, errInvalidInput)
+		return
+	}
+	tracking, err := track(r.Context(), h.DB, reference)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, tracking)
+}
+
+func (h Handler) List(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireRole(w, r, "admin", "officer"); !ok {
+		return
+	}
+	page, limit, err := httpx.ParsePagination(r)
+	filters, ok := parseFilters(r.URL.Query())
+	if err != nil || !ok || !filters.valid() {
+		writeError(w, errInvalidInput)
+		return
+	}
+	items, total, err := listReports(r.Context(), h.DB, filters, page, limit)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"items": items, "page": page, "limit": limit, "total": total,
+	})
+}
+
+func (h Handler) Get(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireRole(w, r, "admin", "officer", "paramedic")
+	if !ok {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	detail, err := reportDetail(r.Context(), h.DB, id, user)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, detail)
+}
+
+func (h Handler) Review(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireRole(w, r, "officer")
+	if !ok {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var in ReviewInput
+	if err := httpx.ReadJSON(w, r, &in); err != nil {
+		writeError(w, errInvalidInput)
+		return
+	}
+	summary, err := review(r.Context(), h.DB, user.ID, id, in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, summary)
+}
+
+func (h Handler) Cancel(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireRole(w, r, "admin", "officer")
+	if !ok {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	summary, err := cancel(r.Context(), h.DB, user.ID, id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, summary)
+}
+
+// requireRole writes the error response itself when access is denied.
+func requireRole(w http.ResponseWriter, r *http.Request, roles ...string) (auth.User, bool) {
+	user, ok := auth.CurrentUser(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in required", nil)
+		return auth.User{}, false
+	}
+	if !slices.Contains(roles, user.Role) {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "Access denied", nil)
+		return auth.User{}, false
+	}
+	return user, true
+}
+
+func pathID(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, errInvalidInput
+	}
+	return id, nil
+}
+
+// parseFilters rejects unknown, repeated and empty parameters.
+func parseFilters(query url.Values) (Filters, bool) {
+	var f Filters
+	for key, values := range query {
+		if len(values) != 1 || values[0] == "" {
+			return Filters{}, false
+		}
+		switch key {
+		case "page", "limit":
+		case "status":
+			f.Status = values[0]
+		case "category":
+			f.Category = values[0]
+		case "priority":
+			f.Priority = values[0]
+		default:
+			return Filters{}, false
+		}
+	}
+	return f, true
+}
+
+// writeError never exposes the underlying error.
+func writeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errInvalidInput):
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "Invalid input", nil)
+	case errors.Is(err, sql.ErrNoRows):
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "Report not found", nil)
+	case errors.Is(err, ErrConflict):
+		httpx.WriteError(w, http.StatusConflict, "conflict", "Request conflicts with an existing report", nil)
+	default:
+		httpx.WriteJSON(w, http.StatusInternalServerError, nil)
+	}
+}

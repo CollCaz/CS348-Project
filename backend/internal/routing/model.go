@@ -1,12 +1,18 @@
 package routing
 
-// TODO 5.1 Amjad
-// Point uses finite float64 degrees including zero
-// Latitude ranges from -90 to 90 and Longitude from -180 to 180
-//
-// Route needs Coordinates [][2]float64 in GeoJSON order [longitude, latitude]
-// Use *float64 for DistanceMeters and DurationSeconds with nil for missing estimates
-//
-// I'll handle the interface, database, handlers, DTOs, ranking and permissions
-// Officers and admins can view candidates and routes
-// Paramedics can only view routes for their own active assignments
+type Point struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
+// valid also rejects NaN because every comparison with it is false.
+func (p Point) valid() bool {
+	return p.Latitude >= -90 && p.Latitude <= 90 && p.Longitude >= -180 && p.Longitude <= 180
+}
+
+// Route holds [longitude, latitude] pairs. Missing estimates stay nil.
+type Route struct {
+	Coordinates     [][2]float64 `json:"coordinates"`
+	DistanceMeters  *float64     `json:"distance_meters"`
+	DurationSeconds *float64     `json:"duration_seconds"`
+}

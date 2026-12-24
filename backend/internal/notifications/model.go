@@ -1,8 +1,18 @@
 package notifications
 
-// TODO 7.2 Amjad
-// Notification returns only id, report_id, message, read_at and created_at
-// Use int64 IDs and time.Time in RFC3339 UTC
-// Keep report_id and read_at nullable with *int64 and *time.Time
-// read_at stays null until the first read
-// Keep user_id and report details private
+import "time"
+
+type Notification struct {
+	ID        int64      `json:"id"`
+	ReportID  *int64     `db:"report_id" json:"report_id"`
+	Message   string     `json:"message"`
+	ReadAt    *time.Time `db:"read_at" json:"read_at"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
+}
+
+func (n *Notification) toUTC() {
+	n.CreatedAt = n.CreatedAt.UTC()
+	if n.ReadAt != nil {
+		*n.ReadAt = n.ReadAt.UTC()
+	}
+}
