@@ -1,42 +1,89 @@
 package reports
 
-// TODO 4.1 Amjad
-// Use snake_case JSON, int64 IDs and time.Time in RFC3339 UTC
-// SubmitInput requires these fields after trimming
-//   contact_phone  3 to 20 characters with digits, optional leading + and separators
-//   category       traffic_accident, medical_emergency, injury or other
-//   description    5 to 2000 characters
-//   location       Location with latitude, longitude and source
-//
-// Require finite *float64 coordinates including zero
-// Latitude ranges from -90 to 90 and longitude from -180 to 180
-// Source must be gps or manual
-// Optional accuracy in meters must be finite and nonnegative
-// Keep zero distinct from missing
-// Optional address allows up to 300 characters
-//
-// Receipt returns only reference, status and created_at
+import "time"
 
-// TODO 4.2 Amjad
-// Tracking returns only reference, status, created_at and updated_at
-// Both public responses use the UUID string and report status
+type SubmitInput struct {
+	ContactPhone string   `json:"contact_phone"`
+	Category     string   `json:"category"`
+	Description  string   `json:"description"`
+	Location     Location `json:"location"`
+}
 
-// TODO 4.3 Amjad
-// Summary returns id, reference, category, status, priority, created_at and updated_at
-// Detail adds contact_phone, description, location, reviewed_by and reviewed_at
-// Keep priority and review fields null until assessment
-// Include history with status, changed_by and created_at
-// The initial changed_by is null
-//
-// Return active_assignment as null or Assignment with id, report_id, ambulance_id,
-// responder_id, assigned_by, status, assigned_at, nullable ended_at, report_status,
-// unit_number and responder_name
-//
-// Use Filters for optional status, category and priority
-// Statuses are pending, reviewed, assigned, en_route, arrived, completed and cancelled
+// Location uses pointers to tell zero coordinates apart from missing ones.
+type Location struct {
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	Source    string   `json:"source"`
+	Accuracy  *float64 `json:"accuracy"`
+	Address   *string  `json:"address"`
+}
 
-// TODO 4.4 Amjad
-// ReviewInput requires a valid category and priority of low, medium, high or critical
+type Receipt struct {
+	Reference string    `json:"reference"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
 
-// TODO 4.5 Amjad
-// Cancellation takes only the path ID
+type Tracking struct {
+	Reference string    `json:"reference"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// Filters leaves omitted values empty.
+type Filters struct {
+	Status   string
+	Category string
+	Priority string
+}
+
+type Summary struct {
+	ID        int64     `json:"id"`
+	Reference string    `json:"reference"`
+	Category  string    `json:"category"`
+	Status    string    `json:"status"`
+	Priority  *string   `json:"priority"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+}
+
+type Detail struct {
+	Summary
+	ContactPhone     string         `db:"contact_phone" json:"contact_phone"`
+	Description      string         `json:"description"`
+	Location         Location       `json:"location"`
+	ReviewedBy       *int64         `db:"reviewed_by" json:"reviewed_by"`
+	ReviewedAt       *time.Time     `db:"reviewed_at" json:"reviewed_at"`
+	History          []HistoryEntry `json:"history"`
+	ActiveAssignment *Assignment    `json:"active_assignment"`
+}
+
+type HistoryEntry struct {
+	Status    string    `json:"status"`
+	ChangedBy *int64    `db:"changed_by" json:"changed_by"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+type Assignment struct {
+	ID            int64      `json:"id"`
+	ReportID      int64      `db:"report_id" json:"report_id"`
+	AmbulanceID   int64      `db:"ambulance_id" json:"ambulance_id"`
+	ResponderID   int64      `db:"responder_id" json:"responder_id"`
+	AssignedBy    int64      `db:"assigned_by" json:"assigned_by"`
+	Status        string     `json:"status"`
+	AssignedAt    time.Time  `db:"assigned_at" json:"assigned_at"`
+	EndedAt       *time.Time `db:"ended_at" json:"ended_at"`
+	ReportStatus  string     `db:"report_status" json:"report_status"`
+	UnitNumber    string     `db:"unit_number" json:"unit_number"`
+	ResponderName string     `db:"responder_name" json:"responder_name"`
+}
+
+type ReviewInput struct {
+	Category string `json:"category"`
+	Priority string `json:"priority"`
+}
+
+func (s *Summary) toUTC() {
+	s.CreatedAt, s.UpdatedAt = s.CreatedAt.UTC(), s.UpdatedAt.UTC()
+}
