@@ -28,6 +28,25 @@ SQL files in `backend/migrations/` are embedded in the binary, so rebuild after 
 with `{"status":"ok"}` when PostgreSQL responds and HTTP 503 during an outage.
 The server checks again on each request.
 
+## Seed the first administrator
+
+Start PostgreSQL with `docker compose up -d --wait db`, then provide a synthetic
+email and a password of 8 to 128 characters. Run the command explicitly.
+
+```sh
+read -r -p "Admin email: " SEED_ADMIN_EMAIL
+read -r -s -p "Admin password: " SEED_ADMIN_PASSWORD
+printf '\n'
+export SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
+docker compose run --rm --build -e SEED_ADMIN_EMAIL -e SEED_ADMIN_PASSWORD app /usr/local/bin/seed-admin
+unset SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
+```
+
+The command creates an active admin account when the email is unused. Repeating
+it with the same email and password succeeds without changes. It stops if the
+email belongs to another account or the password differs. Sign in through the
+frontend when available, or use the API after login is implemented.
+
 ## HTTP handlers
 
 `POST /api/auth/logout` revokes the current session and clears its cookie.
