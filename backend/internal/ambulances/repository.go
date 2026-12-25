@@ -39,9 +39,7 @@ func Eligible(ctx context.Context, q sqlx.ExtContext) ([]Ambulance, error) {
 	err := sqlx.SelectContext(ctx, q, &vehicles, availabilityCTE+
 		" SELECT "+availabilityColumns+" FROM vehicles WHERE reason IS NULL ORDER BY id")
 	for i := range vehicles {
-		if vehicles[i].LocationUpdatedAt != nil {
-			*vehicles[i].LocationUpdatedAt = vehicles[i].LocationUpdatedAt.UTC()
-		}
+		normalizeLocationTime(&vehicles[i])
 	}
 	return vehicles, err
 }
@@ -53,17 +51,36 @@ func CountAvailable(ctx context.Context, q sqlx.ExtContext) (int, error) {
 	return count, err
 }
 
-// TODO 3.3 Sanad
-//   func listAmbulances(ctx context.Context, q sqlx.ExtContext, status string, page, limit int) ([]Ambulance, int, error)
-//   func ByID(ctx context.Context, q sqlx.ExtContext, id int64) (Ambulance, error)
-//
-// Use explicit columns and parameters
-// Keep unallocated vehicles when joining responder_profiles and users
-// Order by ID and count filtered matches before pagination
-// Empty status means all vehicles
-// Use availabilityCTE for available and reason in both reads
-// After a write return ByID from the same tx
-// Preserve sql.ErrNoRows and unique violations
+func listAmbulances(ctx context.Context, q sqlx.ExtContext, status string, page, limit int) ([]Ambulance, int, error) {
+	const from = ` FROM vehicles WHERE ($1::text = '' OR operational_status = $1)`
+	var total int
+	if err := sqlx.GetContext(ctx, q, &total, availabilityCTE+" SELECT count(*)"+from, status); err != nil {
+		return nil, 0, err
+	}
+	vehicles := []Ambulance{}
+	err := sqlx.SelectContext(ctx, q, &vehicles, availabilityCTE+" SELECT "+availabilityColumns+from+
+		" ORDER BY id LIMIT $2 OFFSET $3", status, limit, (page-1)*limit)
+	for i := range vehicles {
+		normalizeLocationTime(&vehicles[i])
+	}
+	return vehicles, total, err
+}
+
+func ByID(ctx context.Context, q sqlx.ExtContext, id int64) (Ambulance, error) {
+	var vehicle Ambulance
+	err := sqlx.GetContext(ctx, q, &vehicle, availabilityCTE+" SELECT "+availabilityColumns+
+		" FROM vehicles WHERE id = $1", id)
+	if err == nil {
+		normalizeLocationTime(&vehicle)
+	}
+	return vehicle, err
+}
+
+func normalizeLocationTime(vehicle *Ambulance) {
+	if vehicle.LocationUpdatedAt != nil {
+		*vehicle.LocationUpdatedAt = vehicle.LocationUpdatedAt.UTC()
+	}
+}
 
 // TODO 3.5 Sanad
 // Save both coordinates and location_updated_at together using database time

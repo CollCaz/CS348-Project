@@ -1,15 +1,132 @@
 package ambulances
 
-// TODO 3.3 Sanad
-// Use httptest here and the integration tag in ambulances_integration_test.go
-// Use synthetic data and my 1.7 helper for one schema per test in ambulance_test
-//
-// Test trimming, leading zeros, blanks, limits and both statuses
-// Cover role access, 401, 403, bad IDs, filters, invalid JSON and empty patches
-// Check defaults, duplicate numbers on create and edit, filtered totals and empty pages
-// Include unallocated vehicles in the list
-// Taking a vehicle out of service should give 409 while assigned and succeed after release
-// Verify audit actor, action, target and rollback on audit failure
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/CollCaz/CS348-Project/internal/auth"
+	"github.com/CollCaz/CS348-Project/internal/httpx"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCreateInputNormalize(t *testing.T) {
+	in := CreateInput{UnitNumber: " 001 ", PlateNumber: " PLATE-1 "}
+	require.True(t, in.normalize())
+	require.Equal(t, "001", in.UnitNumber)
+	require.Equal(t, "PLATE-1", in.PlateNumber)
+	require.Equal(t, "operational", *in.OperationalStatus)
+
+	status := " out_of_service "
+	in = CreateInput{UnitNumber: "002", PlateNumber: "PLATE-2", OperationalStatus: &status}
+	require.True(t, in.normalize())
+	require.Equal(t, "out_of_service", *in.OperationalStatus)
+
+	for name, change := range map[string]func(*CreateInput){
+		"blank unit":     func(in *CreateInput) { in.UnitNumber = "  " },
+		"long unit":      func(in *CreateInput) { in.UnitNumber = strings.Repeat("u", 31) },
+		"blank plate":    func(in *CreateInput) { in.PlateNumber = "  " },
+		"long plate":     func(in *CreateInput) { in.PlateNumber = strings.Repeat("p", 31) },
+		"NUL":            func(in *CreateInput) { in.UnitNumber = "UNIT\x00ONE" },
+		"invalid status": func(in *CreateInput) { bad := "maintenance"; in.OperationalStatus = &bad },
+	} {
+		bad := CreateInput{UnitNumber: "001", PlateNumber: "PLATE-1"}
+		change(&bad)
+		require.False(t, bad.normalize(), name)
+	}
+	unicode := CreateInput{UnitNumber: strings.Repeat("é", 30), PlateNumber: "PLATE-3"}
+	require.True(t, unicode.normalize())
+}
+
+func TestUpdateInputNormalize(t *testing.T) {
+	unit, status := " 0004 ", "out_of_service"
+	in := UpdateInput{UnitNumber: &unit, OperationalStatus: &status}
+	require.True(t, in.normalize())
+	require.Equal(t, "0004", *in.UnitNumber)
+	require.Equal(t, "out_of_service", *in.OperationalStatus)
+
+	for name, input := range map[string]UpdateInput{
+		"empty":          {},
+		"blank unit":     {UnitNumber: ptr(" ")},
+		"long plate":     {PlateNumber: ptr(strings.Repeat("p", 31))},
+		"invalid status": {OperationalStatus: ptr("maintenance")},
+	} {
+		require.False(t, input.normalize(), name)
+	}
+}
+
+func TestReadInputsRejectNullUnknownAndWrongTypes(t *testing.T) {
+	for _, body := range []string{
+		`{"unit_number":null,"plate_number":"P"}`,
+		`{"unit_number":"1","plate_number":"P","extra":true}`,
+		`{"unit_number":4,"plate_number":"P"}`,
+	} {
+		var in CreateInput
+		require.Error(t, readBody(body, &in), body)
+	}
+	for _, body := range []string{`{"plate_number":null}`, `{"role":"admin"}`, `{"unit_number":false}`} {
+		var in UpdateInput
+		require.Error(t, readBody(body, &in), body)
+	}
+}
+
+func TestHandlerAccessAndFilters(t *testing.T) {
+	h := Handler{}
+	for _, tc := range []struct {
+		method string
+		path   string
+		role   string
+		want   int
+	}{
+		{http.MethodGet, "/api/ambulances", "", http.StatusUnauthorized},
+		{http.MethodGet, "/api/ambulances", "paramedic", http.StatusForbidden},
+		{http.MethodPost, "/api/ambulances", "officer", http.StatusForbidden},
+		{http.MethodPatch, "/api/ambulances/1", "officer", http.StatusForbidden},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		if tc.role != "" {
+			r = r.WithContext(auth.WithUser(r.Context(), auth.User{ID: 1, Role: tc.role}))
+		}
+		w := httptest.NewRecorder()
+		switch tc.method {
+		case http.MethodGet:
+			h.List(w, r)
+		case http.MethodPost:
+			h.Create(w, r)
+		case http.MethodPatch:
+			h.Update(w, r)
+		}
+		require.Equal(t, tc.want, w.Code)
+	}
+
+	for _, path := range []string{
+		"/api/ambulances?operational_status=unknown", "/api/ambulances?extra=1",
+		"/api/ambulances?operational_status=operational&operational_status=out_of_service",
+	} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r = r.WithContext(auth.WithUser(r.Context(), auth.User{ID: 1, Role: "admin"}))
+		w := httptest.NewRecorder()
+		h.List(w, r)
+		require.Equal(t, http.StatusBadRequest, w.Code, path)
+	}
+}
+
+func TestPathID(t *testing.T) {
+	for _, value := range []string{"0", "not-an-id"} {
+		r := httptest.NewRequest(http.MethodPatch, "/api/ambulances/"+value, nil)
+		r.SetPathValue("id", value)
+		_, err := pathID(r)
+		require.ErrorIs(t, err, errInvalidInput, value)
+	}
+}
+
+func readBody(body string, dst any) error {
+	r := httptest.NewRequest(http.MethodPost, "/api/ambulances", strings.NewReader(body))
+	return httpx.ReadJSON(httptest.NewRecorder(), r, dst)
+}
+
+func ptr[T any](value T) *T { return &value }
 
 // TODO 3.5 Sanad
 // Accept zero and both limits

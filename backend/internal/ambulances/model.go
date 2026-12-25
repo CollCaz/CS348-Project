@@ -1,6 +1,11 @@
 package ambulances
 
-import "time"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"time"
+)
 
 type Ambulance struct {
 	ID                int64      `db:"id" json:"id"`
@@ -16,17 +21,45 @@ type Ambulance struct {
 	Reason            *string    `db:"reason" json:"reason"`
 }
 
-// TODO 3.3 Sanad
-// Ambulance returns id, unit_number, plate_number and operational_status
-// Use int64 IDs and snake_case JSON
-// Use the profile ID for responder_id and the user's name for responder_name
-// Both are null when unallocated
-//
-// CreateInput requires both numbers with optional operational_status
-// Keep leading zeros and require 1 to 30 characters after trimming
-// Each number must be unique
-// Status is operational by default or out_of_service
-// UpdateInput accepts any of these fields and keeps omitted values
+type CreateInput struct {
+	UnitNumber        string  `json:"unit_number"`
+	PlateNumber       string  `json:"plate_number"`
+	OperationalStatus *string `json:"operational_status,omitempty"`
+}
+
+type UpdateInput struct {
+	UnitNumber        *string `json:"unit_number,omitempty"`
+	PlateNumber       *string `json:"plate_number,omitempty"`
+	OperationalStatus *string `json:"operational_status,omitempty"`
+}
+
+func (in *CreateInput) UnmarshalJSON(data []byte) error {
+	type plain CreateInput
+	return decodeObject(data, (*plain)(in))
+}
+
+func (in *UpdateInput) UnmarshalJSON(data []byte) error {
+	type plain UpdateInput
+	return decodeObject(data, (*plain)(in))
+}
+
+func decodeObject(data []byte, dst any) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("expected object")
+	}
+	for _, value := range fields {
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return errors.New("null is not allowed")
+		}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(dst)
+}
 
 // TODO 3.5 Sanad
 // LocationInput requires finite latitude and longitude including zero
