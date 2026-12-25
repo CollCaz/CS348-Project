@@ -1,5 +1,21 @@
 package ambulances
 
+import "time"
+
+type Ambulance struct {
+	ID                int64      `db:"id" json:"id"`
+	UnitNumber        string     `db:"unit_number" json:"unit_number"`
+	PlateNumber       string     `db:"plate_number" json:"plate_number"`
+	OperationalStatus string     `db:"operational_status" json:"operational_status"`
+	Latitude          *float64   `db:"latitude" json:"latitude"`
+	Longitude         *float64   `db:"longitude" json:"longitude"`
+	LocationUpdatedAt *time.Time `db:"location_updated_at" json:"location_updated_at"`
+	ResponderID       *int64     `db:"responder_id" json:"responder_id"`
+	ResponderName     *string    `db:"responder_name" json:"responder_name"`
+	Available         bool       `db:"available" json:"available"`
+	Reason            *string    `db:"reason" json:"reason"`
+}
+
 // TODO 3.3 Sanad
 // Ambulance returns id, unit_number, plate_number and operational_status
 // Use int64 IDs and snake_case JSON
@@ -17,6 +33,3 @@ package ambulances
 // Latitude ranges from -90 to 90 and longitude from -180 to 180
 // Ambulance uses *float64 for both and *time.Time for location_updated_at
 // All three start null and timestamps use RFC3339 UTC
-
-// TODO 3.6 Sanad
-// Derive available as a bool and reason as a nullable string
