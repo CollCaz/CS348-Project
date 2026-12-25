@@ -55,7 +55,40 @@ unset SEED_ADMIN_EMAIL SEED_ADMIN_PASSWORD
 The command creates an active admin account when the email is unused. Repeating
 it with the same email and password succeeds without changes. It stops if the
 email belongs to another account or the password differs. Sign in through the
-frontend at `http://localhost:8080` when staff routes are registered, or use the API.
+frontend at `http://localhost:8080`, or use the API.
+
+## Seed synthetic demonstration data
+
+After seeding the administrator, run the demo seed once with synthetic officer
+and paramedic credentials. Use passwords of 8 to 128 characters. It creates an
+officer, an on-duty paramedic allocated to an operational ambulance, one
+out-of-service ambulance, a pending report, and an open donation request. The
+report uses a deliberately fixed, public demo reference; it contains no real
+incident data. Re-running the command with the same credentials leaves existing
+demo records in place. A changed password or demo account, vehicle, or
+allocation that no longer matches the seed stops the command instead of
+silently changing it.
+
+```sh
+read -r -p "Demo officer email: " SEED_DEMO_OFFICER_EMAIL
+read -r -s -p "Demo officer password: " SEED_DEMO_OFFICER_PASSWORD
+printf '\n'
+read -r -p "Demo paramedic email: " SEED_DEMO_PARAMEDIC_EMAIL
+read -r -s -p "Demo paramedic password: " SEED_DEMO_PARAMEDIC_PASSWORD
+printf '\n'
+export SEED_DEMO_OFFICER_EMAIL SEED_DEMO_OFFICER_PASSWORD
+export SEED_DEMO_PARAMEDIC_EMAIL SEED_DEMO_PARAMEDIC_PASSWORD
+docker compose run --rm --build \
+  -e SEED_DEMO_OFFICER_EMAIL -e SEED_DEMO_OFFICER_PASSWORD \
+  -e SEED_DEMO_PARAMEDIC_EMAIL -e SEED_DEMO_PARAMEDIC_PASSWORD \
+  app /usr/local/bin/seed-demo
+unset SEED_DEMO_OFFICER_EMAIL SEED_DEMO_OFFICER_PASSWORD
+unset SEED_DEMO_PARAMEDIC_EMAIL SEED_DEMO_PARAMEDIC_PASSWORD
+```
+
+The sample report tracking reference is
+`00000000-0000-4000-8000-000000000001`. Treat all seeded data as synthetic
+classroom content; the application cannot contact emergency services.
 
 ## HTTP handlers
 
@@ -86,6 +119,58 @@ Use `backend/internal/httpx` in handlers.
   empty lists and HTTP 204 for a response without a body.
 - `WriteError(w, status, code, message, fields)` takes a public message and a
   `map[string]string` of field errors or `nil`. HTTP 500 always uses a generic message.
+
+## Registered API routes
+
+All state-changing browser requests require the configured `Origin` header.
+Successful logins use an HTTP-only session cookie.
+
+| Route | Access | Purpose |
+|---|---|---|
+| `POST /api/auth/login` | Public | Create a staff session |
+| `GET /api/auth/me` | Signed-in staff | Read the safe current-user profile |
+| `POST /api/auth/logout` | Signed-in staff | Revoke the current session |
+| `POST /api/auth/change-password` | Signed-in staff | Change password and revoke sessions |
+| `POST /api/reports` | Public | Submit a report and location |
+| `GET /api/tracking/{reference}` | Public | Read privacy-preserving report status |
+| `GET /api/reports` | Admin, officer | List/filter reports |
+| `GET /api/reports/{id}` | Admin, officer, owning paramedic | Read report details and history |
+| `POST /api/reports/{id}/review` | Officer | Record category and priority assessment |
+| `POST /api/reports/{id}/cancel` | Admin, officer | Cancel a pending, reviewed or assigned report |
+| `POST /api/reports/{id}/assignments` | Admin, officer | Assign a reviewed report to a vehicle ID |
+| `GET /api/assignments` | Signed-in staff; paramedics see their own | List assignment history |
+| `POST /api/assignments/{id}/cancel` | Admin, officer | Cancel before arrival and return report to review |
+| `POST /api/assignments/{id}/progress` | Owning paramedic | Accept/depart, arrive or complete an assignment |
+| `GET /api/assignments/{id}/route` | Signed-in staff; paramedics see their own | Read route or an explicit unavailable result |
+| `GET /api/notifications` | Signed-in staff | List own notifications |
+| `PATCH /api/notifications/{id}/read` | Notification owner | Mark a notification as read |
+| `GET /api/admin/audit-logs` | Admin | List/filter audit events |
+| `GET /api/health` | Public | Check database readiness |
+
+Ambulance candidate ranking and the staff/fleet, own-duty, public/admin donation,
+and dashboard routes are not registered yet. Their Sanad-owned module files are
+still scaffold TODOs. The React admin and paramedic views already call these
+routes and show server errors until those handlers are delivered; they do not
+pretend those operations succeeded.
+
+## Dependencies and limits
+
+Docker Compose is the only host-side runtime requirement. The app image builds
+the Go server and React client and runs the server with PostgreSQL. `OSRM_BASE_URL`
+is optional: when empty, route geometry and travel-time estimates are unavailable
+and the UI reports that state. OpenStreetMap tiles require browser network access;
+coordinate entry still works if the tiles do not load. If OSRM is configured,
+the routing adapter sends coordinates only, not report descriptions or phone
+numbers. This demo has no live dispatch integration or automated triage.
+
+## Current verification
+
+On 25 Dec 2026, the project image built with both seed commands, the full Go unit
+and PostgreSQL integration suite passed with `-count=1 -tags=integration ./...`,
+`go vet -tags=integration ./...` passed, and `gofmt -l cmd internal migrations`
+returned no files. The frontend TypeScript check and production Vite build passed
+after adding the Leaflet report-location picker. The browser GPS permission flow
+and mobile usability/performance acceptance checks have not been manually run.
 
 Once registered, login and report submission each allow 10 requests per minute
 per direct client IP. Tracking allows 60 across all references. Each action tracks
