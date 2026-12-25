@@ -37,6 +37,23 @@ func (h Handler) List(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "page": page, "limit": limit, "total": total})
 }
 
+func (h Handler) Candidates(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireRole(w, r, "admin", "officer"); !ok {
+		return
+	}
+	reportID, err := parseID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, errInvalid)
+		return
+	}
+	result, err := rankReportCandidates(r.Context(), h.DB, reportID, h.Provider)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
 func (h Handler) Assign(w http.ResponseWriter, r *http.Request) {
 	actor, ok := requireRole(w, r, "admin", "officer")
 	if !ok {
@@ -165,9 +182,9 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errInvalid):
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "Invalid input", nil)
 	case errors.Is(err, sql.ErrNoRows):
-		httpx.WriteError(w, http.StatusNotFound, "not_found", "Assignment not found", nil)
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "Resource not found", nil)
 	case errors.Is(err, ErrConflict):
-		httpx.WriteError(w, http.StatusConflict, "conflict", "Assignment conflicts with current state", nil)
+		httpx.WriteError(w, http.StatusConflict, "conflict", "Request conflicts with current state", nil)
 	default:
 		httpx.WriteJSON(w, http.StatusInternalServerError, nil)
 	}

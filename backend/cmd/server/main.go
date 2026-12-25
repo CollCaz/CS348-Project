@@ -104,6 +104,7 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux.Handle("POST /api/reports/{id}/review", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.Review), "officer"))
 	mux.Handle("POST /api/reports/{id}/cancel", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.Cancel), "admin", "officer"))
 	mux.Handle("POST /api/reports/{id}/assignments", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.Assign), "admin", "officer"))
+	mux.Handle("GET /api/reports/{id}/candidates", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.Candidates), "admin", "officer"))
 	mux.Handle("GET /api/assignments", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.List)))
 	mux.Handle("POST /api/assignments/{id}/cancel", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.Cancel), "admin", "officer"))
 	mux.Handle("POST /api/assignments/{id}/progress", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.Progress), "paramedic"))

@@ -59,6 +59,19 @@ func TestDispatchRoutesAndUnavailableRoute(t *testing.T) {
 	require.NoError(t, db.GetContext(ctx, &reportID, "SELECT id FROM emergency_reports WHERE reference = $1", submitted.Reference))
 	rec = call(http.MethodPost, fmt.Sprintf("/api/reports/%d/review", reportID), `{"category":"injury","priority":"high"}`, officerToken)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	rec = call(http.MethodGet, fmt.Sprintf("/api/reports/%d/candidates", reportID), "", officerToken)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var candidates struct {
+		RankingMethod string `json:"ranking_method"`
+		Candidates    []struct {
+			AmbulanceID int64 `json:"ambulance_id"`
+		} `json:"candidates"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &candidates))
+	require.Equal(t, "distance", candidates.RankingMethod)
+	require.Len(t, candidates.Candidates, 1)
+	require.Equal(t, ambulanceID, candidates.Candidates[0].AmbulanceID)
+	require.Equal(t, http.StatusForbidden, call(http.MethodGet, fmt.Sprintf("/api/reports/%d/candidates", reportID), "", paramedicToken).Code)
 	rec = call(http.MethodPost, fmt.Sprintf("/api/reports/%d/assignments", reportID), fmt.Sprintf(`{"ambulance_id":%d}`, ambulanceID), officerToken)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var assignment struct {

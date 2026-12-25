@@ -137,6 +137,7 @@ Successful logins use an HTTP-only session cookie.
 | `GET /api/reports/{id}` | Admin, officer, owning paramedic | Read report details and history |
 | `POST /api/reports/{id}/review` | Officer | Record category and priority assessment |
 | `POST /api/reports/{id}/cancel` | Admin, officer | Cancel a pending, reviewed or assigned report |
+| `GET /api/reports/{id}/candidates` | Admin, officer | Rank eligible ambulances by travel time or distance |
 | `POST /api/reports/{id}/assignments` | Admin, officer | Assign a reviewed report to a vehicle ID |
 | `GET /api/assignments` | Signed-in staff; paramedics see their own | List assignment history |
 | `POST /api/assignments/{id}/cancel` | Admin, officer | Cancel before arrival and return report to review |
@@ -147,11 +148,10 @@ Successful logins use an HTTP-only session cookie.
 | `GET /api/admin/audit-logs` | Admin | List/filter audit events |
 | `GET /api/health` | Public | Check database readiness |
 
-Ambulance candidate ranking and the staff/fleet, own-duty, public/admin donation,
-and dashboard routes are not registered yet. Their Sanad-owned module files are
-still scaffold TODOs. The React admin and paramedic views already call these
-routes and show server errors until those handlers are delivered; they do not
-pretend those operations succeeded.
+The staff/fleet, own-duty, public/admin donation, and dashboard routes are not
+registered yet. Their Sanad-owned module files are still scaffold TODOs. The
+React views that depend on those routes show server errors until their handlers
+are delivered; they do not pretend those operations succeeded.
 
 ## Dependencies and limits
 
@@ -168,7 +168,9 @@ numbers. This demo has no live dispatch integration or automated triage.
 On 25 Dec 2026, the project image built with both seed commands, the full Go unit
 and PostgreSQL integration suite passed with `-count=1 -tags=integration ./...`,
 `go vet -tags=integration ./...` passed, and `gofmt -l cmd internal migrations`
-returned no files. The frontend TypeScript check and production Vite build passed
+returned no files. Integration coverage includes derived availability reasons,
+active and ended assignments, candidate ranking and the registered candidate
+route. The frontend TypeScript check and production Vite build passed
 after adding the Leaflet report-location picker. The browser GPS permission flow
 and mobile usability/performance acceptance checks have not been manually run.
 

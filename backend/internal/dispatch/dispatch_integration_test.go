@@ -223,6 +223,47 @@ func TestAssignmentRechecksEligibilityAndConcurrentSelection(t *testing.T) {
 	require.Equal(t, 1, conflicted)
 }
 
+func TestRankReportCandidatesUsesEligibleVehicles(t *testing.T) {
+	f := newDispatchFixture(t)
+	ctx := t.Context()
+
+	var secondMedicID, secondAmbulanceID int64
+	require.NoError(t, f.db.GetContext(ctx, &secondMedicID, `INSERT INTO users
+		(name,email,phone,password_hash,role) VALUES ('Closer','closer@example.org','333','unused','paramedic') RETURNING id`))
+	require.NoError(t, f.db.GetContext(ctx, &secondAmbulanceID, `INSERT INTO ambulances
+		(unit_number,plate_number,operational_status,latitude,longitude,location_updated_at)
+		VALUES ('002','SYN-2','operational',32.81,13.11,statement_timestamp()) RETURNING id`))
+	var secondResponderID int64
+	require.NoError(t, f.db.GetContext(ctx, &secondResponderID, `INSERT INTO responder_profiles (user_id,ambulance_id,duty_status)
+		VALUES ($1,$2,'on_duty') RETURNING id`, secondMedicID, secondAmbulanceID))
+
+	var unavailableAmbulanceID int64
+	require.NoError(t, f.db.GetContext(ctx, &unavailableAmbulanceID, `INSERT INTO ambulances
+		(unit_number,plate_number,operational_status,latitude,longitude,location_updated_at)
+		VALUES ('003','SYN-3','operational',32.8,13.1,statement_timestamp()) RETURNING id`))
+	var unavailableMedicID int64
+	require.NoError(t, f.db.GetContext(ctx, &unavailableMedicID, `INSERT INTO users
+		(name,email,phone,password_hash,role) VALUES ('Off duty','off@example.org','444','unused','paramedic') RETURNING id`))
+	_, err := f.db.ExecContext(ctx, `INSERT INTO responder_profiles (user_id,ambulance_id,duty_status)
+		VALUES ($1,$2,'off_duty')`, unavailableMedicID, unavailableAmbulanceID)
+	require.NoError(t, err)
+
+	provider := &durationStub{values: []float64{240, 90}}
+	got, err := rankReportCandidates(ctx, f.db, f.reportID, provider)
+	require.NoError(t, err)
+	require.Equal(t, rankingTravelTime, got.RankingMethod)
+	require.Len(t, got.Candidates, 2)
+	require.Equal(t, secondAmbulanceID, got.Candidates[0].AmbulanceID)
+	require.Equal(t, secondResponderID, got.Candidates[0].ResponderID)
+	require.Equal(t, float64(90), *got.Candidates[0].EstimatedDurationSeconds)
+	require.Equal(t, 1, provider.calls)
+
+	_, err = f.db.ExecContext(ctx, "UPDATE emergency_reports SET status = 'assigned' WHERE id = $1", f.reportID)
+	require.NoError(t, err)
+	_, err = rankReportCandidates(ctx, f.db, f.reportID, nil)
+	require.ErrorIs(t, err, ErrConflict)
+}
+
 func assignmentByIDMust(t *testing.T, db *sqlx.DB, id int64) Assignment {
 	t.Helper()
 	a, err := assignmentByID(t.Context(), db, id)

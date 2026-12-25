@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 
+	"github.com/CollCaz/CS348-Project/internal/ambulances"
 	"github.com/CollCaz/CS348-Project/internal/audit"
 	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/CollCaz/CS348-Project/internal/notifications"
@@ -23,6 +24,41 @@ var (
 type routeProvider interface {
 	durationProvider
 	Route(context.Context, routing.Point, routing.Point) (routing.Route, error)
+}
+
+func rankReportCandidates(ctx context.Context, db *sqlx.DB, reportID int64, provider durationProvider) (ranking, error) {
+	var report struct {
+		Status    string  `db:"status"`
+		HasActive bool    `db:"has_active"`
+		Latitude  float64 `db:"latitude"`
+		Longitude float64 `db:"longitude"`
+	}
+	err := db.GetContext(ctx, &report, `SELECT r.status, l.latitude, l.longitude,
+		EXISTS (SELECT 1 FROM dispatch_assignments a WHERE a.report_id = r.id AND a.status = 'active') AS has_active
+		FROM emergency_reports r JOIN report_locations l ON l.report_id = r.id WHERE r.id = $1`, reportID)
+	if err != nil {
+		return ranking{}, err
+	}
+	if report.Status != "reviewed" || report.HasActive {
+		return ranking{}, ErrConflict
+	}
+
+	vehicles, err := ambulances.Eligible(ctx, db)
+	if err != nil {
+		return ranking{}, err
+	}
+	candidates := make([]candidate, 0, len(vehicles))
+	for _, vehicle := range vehicles {
+		if vehicle.ResponderID == nil || vehicle.ResponderName == nil || vehicle.Latitude == nil || vehicle.Longitude == nil {
+			return ranking{}, errors.New("eligible ambulance is missing dispatch details")
+		}
+		candidates = append(candidates, candidate{
+			ambulanceID: vehicle.ID, unitNumber: vehicle.UnitNumber,
+			responderID: *vehicle.ResponderID, responderName: *vehicle.ResponderName,
+			location: routing.Point{Latitude: *vehicle.Latitude, Longitude: *vehicle.Longitude},
+		})
+	}
+	return rankCandidates(ctx, candidates, routing.Point{Latitude: report.Latitude, Longitude: report.Longitude}, provider)
 }
 
 func assign(ctx context.Context, db *sqlx.DB, actorID, reportID, ambulanceID int64) (Assignment, error) {
