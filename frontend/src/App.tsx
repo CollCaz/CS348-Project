@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router";
 import { ApiRequestError, changePassword, getCurrentUser, getHealth, login, logout, sessionExpiredEvent, type StaffUser } from "./api";
-import { AdminConsole, OfficerReports, ParamedicTools, PublicInformation, PublicReports, StaffTools } from "./Features";
+import { AdminConsole } from "./features/admin";
+import { StaffTools } from "./features/notifications";
+import { ParamedicTools } from "./features/paramedic";
+import { PublicInformation, PublicReports } from "./features/public";
+import { OfficerReports } from "./features/reports";
 
 const sections = [
   {
