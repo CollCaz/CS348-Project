@@ -75,6 +75,7 @@ function Header() {
 }
 
 function StaffNavigation({ user }: { user: StaffUser }) {
+  const { pathname } = useLocation();
   const links =
     user.role === "paramedic"
       ? [{ to: "/staff/assignments", label: "مهامي" }]
@@ -84,12 +85,13 @@ function StaffNavigation({ user }: { user: StaffUser }) {
             { to: "/staff/reports", label: "البلاغات" },
             { to: "/staff/admin", label: "الإدارة" },
           ];
+  links.unshift({ to: "/staff", label: "حسابي" });
   links.push({ to: "/staff/notifications", label: "الإشعارات" });
 
   return (
-    <nav aria-label="خدمات الموظفين" className="mt-6 flex flex-wrap gap-x-5 gap-y-2">
+    <nav aria-label="خدمات الموظفين" className="mb-6 flex flex-wrap gap-x-5 gap-y-2 border-b border-slate-200 pb-3">
       {links.map(({ to, label }) => (
-        <Link key={to} to={to} className="font-semibold text-teal-800 underline">
+        <Link key={to} to={to} aria-current={pathname === to ? "page" : undefined} className="font-semibold text-teal-800 underline">
           {label}
         </Link>
       ))}
@@ -160,7 +162,6 @@ function StaffHome({ user, onLogout, onPasswordChanged }: { user: StaffUser; onL
   return <section>
     <h1 className="text-2xl font-bold">مرحبًا، {user.name}</h1>
     <p className="mt-2">نوع الحساب: {({ admin: "مدير", officer: "موظف", paramedic: "مسعف" })[user.role]}</p>
-    <StaffNavigation user={user} />
     <AccountSettings onLogout={onLogout} onPasswordChanged={onPasswordChanged} />
   </section>;
 }
@@ -185,7 +186,7 @@ function AccountSettings({ onLogout, onPasswordChanged }: { onLogout: () => Prom
   </details>;
 }
 
-function StaffLogin({ onLogin }: { onLogin: (user: StaffUser) => void }) {
+function StaffLogin({ onLogin, notice }: { onLogin: (user: StaffUser) => void; notice?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -208,6 +209,7 @@ function StaffLogin({ onLogin }: { onLogin: (user: StaffUser) => void }) {
   return (
     <section className="max-w-md">
       <h1 className="text-2xl font-bold">دخول الموظفين</h1>
+      {notice && <p role="status" className="mt-4 rounded bg-slate-100 p-3 text-slate-800">{notice}</p>}
       <form className="mt-6 space-y-4" onSubmit={submit}>
         <label className="block">
           <span className="font-semibold">البريد الإلكتروني</span>
@@ -231,6 +233,7 @@ export default function App() {
   const [user, setUser] = useState<StaffUser | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [sessionError, setSessionError] = useState("");
+  const [loginNotice, setLoginNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -248,12 +251,13 @@ export default function App() {
   }, []);
 
   async function signOut() {
-    try { await logout(); setUser(null); setSessionError(""); }
+    try { await logout(); setUser(null); setSessionError(""); setLoginNotice(""); }
     catch (error) { setSessionError(error instanceof Error ? error.message : "تعذّر تسجيل الخروج."); }
   }
   function passwordChanged() {
     setUser(null);
     setSessionError("");
+    setLoginNotice("تم تغيير كلمة المرور. سجّل الدخول مجددًا.");
   }
 
   useEffect(() => {
@@ -279,11 +283,12 @@ export default function App() {
         tabIndex={-1}
         className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12"
       >
+        {user && location.pathname.startsWith("/staff") && <StaffNavigation user={user} />}
         <Routes>
           <Route path="/" element={<ServiceDirectory />} />
           <Route path="/reports" element={<PublicReports />} />
           <Route path="/information" element={<PublicInformation />} />
-          <Route path="/staff/login" element={sessionLoading ? <p role="status">جارٍ التحقق من الجلسة…</p> : user ? <Navigate to="/staff" replace /> : <StaffLogin onLogin={(authenticated) => { setUser(authenticated); setSessionError(""); }} />} />
+          <Route path="/staff/login" element={sessionLoading ? <p role="status">جارٍ التحقق من الجلسة…</p> : user ? <Navigate to="/staff" replace /> : <StaffLogin notice={loginNotice} onLogin={(authenticated) => { setUser(authenticated); setSessionError(""); setLoginNotice(""); }} />} />
           <Route
             path="/staff"
             element={
