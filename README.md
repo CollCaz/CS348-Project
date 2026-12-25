@@ -131,6 +131,14 @@ Successful logins use an HTTP-only session cookie.
 | `GET /api/auth/me` | Signed-in staff | Read the safe current-user profile |
 | `POST /api/auth/logout` | Signed-in staff | Revoke the current session |
 | `POST /api/auth/change-password` | Signed-in staff | Change password and revoke sessions |
+| `GET /api/users` | Admin | List/filter staff accounts and paramedic allocations |
+| `POST /api/users` | Admin | Create a staff account |
+| `PATCH /api/users/{id}` | Admin | Update staff details, active state, or paramedic allocation |
+| `POST /api/users/{id}/reset-password` | Admin | Set a new password and revoke the account's sessions |
+| `GET /api/ambulances` | Admin, officer | List/filter fleet and availability |
+| `POST /api/ambulances` | Admin | Create an ambulance |
+| `PATCH /api/ambulances/{id}` | Admin | Update fleet details or operational state |
+| `PUT /api/responders/me/duty` | Paramedic | Update own duty status |
 | `POST /api/reports` | Public | Submit a report and location |
 | `GET /api/tracking/{reference}` | Public | Read privacy-preserving report status |
 | `GET /api/reports` | Admin, officer | List/filter reports |
@@ -148,10 +156,10 @@ Successful logins use an HTTP-only session cookie.
 | `GET /api/admin/audit-logs` | Admin | List/filter audit events |
 | `GET /api/health` | Public | Check database readiness |
 
-The staff/fleet, own-duty, public/admin donation, and dashboard routes are not
-registered yet. Their Sanad-owned module files are still scaffold TODOs. The
-React views that depend on those routes show server errors until their handlers
-are delivered; they do not pretend those operations succeeded.
+The ambulance-location, donation, and dashboard routes are not registered yet.
+Ambulance location is waiting on Sanad's task 3.5; his donation and dashboard
+modules are also unfinished. The React views that depend on unavailable routes
+show server errors and do not pretend those operations succeeded.
 
 ## Dependencies and limits
 
