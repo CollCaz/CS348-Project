@@ -1,19 +1,36 @@
 package dashboard
 
-// TODO 8.1 Sanad
-//   func countReports(ctx context.Context, q sqlx.ExtContext) (ReportCounts, error)
-//
-// Use simple aggregates in PostgreSQL without storing totals
-// Count each report once by its current emergency_reports.status
-// Ignore status_history and return zero for any status with no reports
+import (
+	"context"
 
-// TODO 8.2 Sanad
-//   func countFleet(ctx context.Context, q sqlx.ExtContext) (FleetCounts, error)
-//
-// Count all ambulances including unallocated ones and split by operational_status
-// Count only active rows in dispatch_assignments for active_assignments
-// Keep assignment history from inflating vehicle counts
-//
-// For available reuse your 3.6 function with the same q
-//   ambulances.CountAvailable(ctx context.Context, q sqlx.ExtContext) (int, error)
-// Keep the eligibility rules in ambulances so dispatch and the dashboard agree
+	"github.com/CollCaz/CS348-Project/internal/ambulances"
+	"github.com/jmoiron/sqlx"
+)
+
+func countReports(ctx context.Context, q sqlx.ExtContext) (ReportCounts, error) {
+	var counts ReportCounts
+	err := sqlx.GetContext(ctx, q, &counts, `SELECT
+			count(*) FILTER (WHERE status = 'pending') AS pending,
+			count(*) FILTER (WHERE status = 'reviewed') AS reviewed,
+			count(*) FILTER (WHERE status = 'assigned') AS assigned,
+			count(*) FILTER (WHERE status = 'en_route') AS en_route,
+			count(*) FILTER (WHERE status = 'arrived') AS arrived,
+			count(*) FILTER (WHERE status = 'completed') AS completed,
+			count(*) FILTER (WHERE status = 'cancelled') AS cancelled
+		FROM emergency_reports`)
+	return counts, err
+}
+
+func countFleet(ctx context.Context, q sqlx.ExtContext) (FleetCounts, error) {
+	var counts FleetCounts
+	err := sqlx.GetContext(ctx, q, &counts, `SELECT count(*) AS total,
+			count(*) FILTER (WHERE operational_status = 'operational') AS operational,
+			count(*) FILTER (WHERE operational_status = 'out_of_service') AS out_of_service,
+			(SELECT count(*) FROM dispatch_assignments WHERE status = 'active') AS active_assignments
+		FROM ambulances`)
+	if err != nil {
+		return FleetCounts{}, err
+	}
+	counts.Available, err = ambulances.CountAvailable(ctx, q)
+	return counts, err
+}
