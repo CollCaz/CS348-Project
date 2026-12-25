@@ -21,7 +21,11 @@ const priorityTones: Record<Priority, string> = {
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  return <span className={`badge ${statusTones[status] ?? "bg-slate-100 text-slate-800"}`}>{statusLabels[status] ?? status}</span>;
+  return (
+    <span className={`badge ${statusTones[status] ?? "bg-slate-100 text-slate-800"}`}>
+      {statusLabels[status] ?? status}
+    </span>
+  );
 }
 
 export function PriorityBadge({ priority }: { priority: Priority }) {
@@ -29,21 +33,73 @@ export function PriorityBadge({ priority }: { priority: Priority }) {
 }
 
 export function Notice({ children }: { children: string }) {
-  return <p role="status" className="my-4 rounded bg-slate-100 p-3 text-slate-800">{children}</p>;
+  return (
+    <p role="status" className="my-4 rounded bg-slate-100 p-3 text-slate-800">
+      {children}
+    </p>
+  );
 }
 
 export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  return <div role="alert" className="my-3 text-red-800"><p>{error instanceof Error ? error.message : "تعذّر إكمال الطلب."}</p>{error instanceof ApiRequestError && error.status === 401 && <Link className="font-semibold underline" to="/staff/login">انتهت الجلسة أو يلزم تسجيل الدخول</Link>}{onRetry && <button type="button" className="mt-2 rounded border border-red-800 px-3 py-1 font-semibold underline" onClick={onRetry}>إعادة المحاولة</button>}</div>;
+  return (
+    <div role="alert" className="my-3 text-red-800">
+      <p>{error instanceof Error ? error.message : "تعذّر إكمال الطلب."}</p>
+      {error instanceof ApiRequestError && error.status === 401 && (
+        <Link className="font-semibold underline" to="/staff/login">
+          انتهت الجلسة أو يلزم تسجيل الدخول
+        </Link>
+      )}
+      {onRetry && (
+        <button
+          type="button"
+          className="mt-2 rounded border border-red-800 px-3 py-1 font-semibold underline"
+          onClick={onRetry}
+        >
+          إعادة المحاولة
+        </button>
+      )}
+    </div>
+  );
 }
 
-export function PageNav({ data, onPage }: { data: { page: number; limit: number; total: number }; onPage: (page: number) => void }) {
+export function PageNav({
+  data,
+  onPage,
+}: {
+  data: { page: number; limit: number; total: number };
+  onPage: (page: number) => void;
+}) {
   const pages = Math.max(1, Math.ceil(data.total / data.limit));
   if (pages < 2) return null;
-  return <nav aria-label="صفحات النتائج" className="my-4 flex items-center gap-4"><button className="underline disabled:opacity-50" disabled={data.page <= 1} onClick={() => onPage(data.page - 1)}>السابق</button><span>صفحة {data.page} من {pages}</span><button className="underline disabled:opacity-50" disabled={data.page >= pages} onClick={() => onPage(data.page + 1)}>التالي</button></nav>;
+  return (
+    <nav aria-label="صفحات النتائج" className="my-4 flex items-center gap-4">
+      <button
+        className="underline disabled:opacity-50"
+        disabled={data.page <= 1}
+        onClick={() => onPage(data.page - 1)}
+      >
+        السابق
+      </button>
+      <span>
+        صفحة {data.page} من {pages}
+      </span>
+      <button
+        className="underline disabled:opacity-50"
+        disabled={data.page >= pages}
+        onClick={() => onPage(data.page + 1)}
+      >
+        التالي
+      </button>
+    </nav>
+  );
 }
 
 export function Loading({ active, hasData }: { active: boolean; hasData: boolean }) {
-  return active && !hasData ? <p role="status" className="my-4">جارٍ تحميل البيانات…</p> : null;
+  return active && !hasData ? (
+    <p role="status" className="my-4">
+      جارٍ تحميل البيانات…
+    </p>
+  ) : null;
 }
 
 export function useLoad<T>(load: () => Promise<T>, dependencies: unknown[] = [], pollMs?: number) {
@@ -55,8 +111,13 @@ export function useLoad<T>(load: () => Promise<T>, dependencies: unknown[] = [],
     let active = true;
     setLoading(true);
     setError(null);
-    load().then((value) => active && setData(value)).catch((reason) => active && setError(reason)).finally(() => active && setLoading(false));
-    return () => { active = false; };
+    load()
+      .then((value) => active && setData(value))
+      .catch((reason) => active && setError(reason))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
   }, [...dependencies, version]);
   useEffect(() => {
     if (!pollMs) return;
