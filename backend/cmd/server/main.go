@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CollCaz/CS348-Project/internal/ambulances"
 	"github.com/CollCaz/CS348-Project/internal/audit"
 	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/CollCaz/CS348-Project/internal/config"
@@ -111,6 +112,8 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 			return profile, nil
 		},
 	}
+	userHandlers := users.Handler{DB: db}
+	ambulanceHandlers := ambulances.Handler{DB: db}
 	reportHandlers := reports.Handler{DB: db}
 	dispatchHandlers := dispatch.Handler{DB: db, Provider: routing.NewOSRM(cfg.OSRMBaseURL, cfg.OSRMTimeout)}
 	mux.HandleFunc("POST /api/reports", reportHandlers.Submit)
@@ -133,6 +136,14 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux.Handle("POST /api/auth/logout", middleware.RequireSession(db, http.HandlerFunc(staff.Logout)))
 	mux.Handle("POST /api/auth/change-password", middleware.RequireSession(db, http.HandlerFunc(staff.ChangePassword)))
 	mux.Handle("GET /api/admin/audit-logs", middleware.RequireSession(db, audit.List(db), "admin"))
+	mux.Handle("GET /api/users", middleware.RequireSession(db, http.HandlerFunc(userHandlers.List), "admin"))
+	mux.Handle("POST /api/users", middleware.RequireSession(db, http.HandlerFunc(userHandlers.Create), "admin"))
+	mux.Handle("PATCH /api/users/{id}", middleware.RequireSession(db, http.HandlerFunc(userHandlers.Update), "admin"))
+	mux.Handle("POST /api/users/{id}/reset-password", middleware.RequireSession(db, http.HandlerFunc(userHandlers.ResetPassword), "admin"))
+	mux.Handle("GET /api/ambulances", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.List), "admin", "officer"))
+	mux.Handle("POST /api/ambulances", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.Create), "admin"))
+	mux.Handle("PATCH /api/ambulances/{id}", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.Update), "admin"))
+	mux.Handle("PUT /api/responders/me/duty", middleware.RequireSession(db, http.HandlerFunc(userHandlers.SetDuty), "paramedic"))
 	mux.Handle("/", spa("/web"))
 
 	handler := middleware.RateLimit(mux)
