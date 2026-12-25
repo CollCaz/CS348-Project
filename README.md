@@ -117,6 +117,9 @@ Use `backend/internal/httpx` in handlers.
   maximum limit of 100. Return HTTP 400 if either input helper fails.
 - `WriteJSON(w, status, value)` sends up to 4 MiB of JSON. Use an empty slice for
   empty lists and HTTP 204 for a response without a body.
+- `FieldErrors` collects invalid fields with `Check(valid, field, message)`. Return
+  `InvalidFields(err, fields)` from a service and call `WriteInvalid(w, err)` in the
+  handler to send HTTP 400 with those fields.
 - `WriteError(w, status, code, message, fields)` takes a public message and a
   `map[string]string` of field errors or `nil`. HTTP 500 always uses a generic message.
 
@@ -183,7 +186,7 @@ route. The frontend TypeScript check and production Vite build passed
 after adding the Leaflet report-location picker. The browser GPS permission flow
 and mobile usability/performance acceptance checks have not been manually run.
 
-Once registered, login and report submission each allow 10 requests per minute
+Login and report submission each allow 10 requests per minute
 per direct client IP. Tracking allows 60 across all references. Each action tracks
 up to 1,024 IPs in memory per window. Excess requests receive HTTP 429.
 Clients behind the same proxy share its limits.
