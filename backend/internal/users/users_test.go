@@ -1,21 +1,108 @@
 package users
 
-// TODO 3.2 Sanad
-// Use httptest here and the integration tag in users_integration_test.go
-// Use synthetic data and my 1.7 helper for one schema per test in ambulance_test
-//
-// Test email normalization, phone formats and password length including spaces
-// PATCH must preserve omitted fields and accept false
-// Reject bad IDs, empty patches, role changes and malformed or extra fields
-// Check admin access, 401, 403, filters, empty pages and credential privacy
-//
-// Check duplicate normalized emails and that only paramedics get profiles
-// Verify profile defaults and rollback on profile failure
-// Verify only the new password works after reset
-// Reset and deactivation revoke only the target's sessions
-// A busy paramedic keeps their sessions on 409
-// Check audit actor, action, target and rollback on audit failure
-// Race two admin deactivations using channels and protect the last active admin
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/CollCaz/CS348-Project/internal/auth"
+	"github.com/CollCaz/CS348-Project/internal/httpx"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCreateInputNormalize(t *testing.T) {
+	in := CreateInput{Name: "  Paramedic  ", Email: " MEDIC@EXAMPLE.ORG ", Phone: "+1 (555) 0100", Role: "paramedic"}
+	require.True(t, in.normalize())
+	require.Equal(t, "Paramedic", in.Name)
+	require.Equal(t, "medic@example.org", in.Email)
+	require.Equal(t, "+1 (555) 0100", in.Phone)
+
+	for name, change := range map[string]func(*CreateInput){
+		"short name":     func(in *CreateInput) { in.Name = "A" },
+		"long name":      func(in *CreateInput) { in.Name = strings.Repeat("a", 101) },
+		"NUL name":       func(in *CreateInput) { in.Name = "ab\x00c" },
+		"invalid email":  func(in *CreateInput) { in.Email = "not-an-email" },
+		"email display":  func(in *CreateInput) { in.Email = "Name <medic@example.org>" },
+		"short phone":    func(in *CreateInput) { in.Phone = "12" },
+		"phone no digit": func(in *CreateInput) { in.Phone = "---" },
+		"letters phone":  func(in *CreateInput) { in.Phone = "123 ABC" },
+		"bad role":       func(in *CreateInput) { in.Role = "dispatcher" },
+	} {
+		bad := CreateInput{Name: "Paramedic", Email: "medic@example.org", Phone: "555-0100", Role: "paramedic"}
+		change(&bad)
+		require.False(t, bad.normalize(), name)
+	}
+}
+
+func TestUpdateInputKeepsOmittedAndFalse(t *testing.T) {
+	var in UpdateInput
+	require.NoError(t, jsonDecode(`{"is_active":false}`, &in))
+	require.Nil(t, in.Name)
+	require.NotNil(t, in.IsActive)
+	require.False(t, *in.IsActive)
+	require.True(t, in.normalize())
+}
+
+func TestUpdateInputRejectsNullUnknownAndWrongTypes(t *testing.T) {
+	for _, body := range []string{
+		`{"name":null}`, `{"name":"Medic","role":"officer"}`, `{"is_active":"false"}`, `[]`, `null`,
+	} {
+		var in UpdateInput
+		require.Error(t, jsonDecode(body, &in), body)
+	}
+	var empty UpdateInput
+	require.False(t, empty.normalize())
+}
+
+func TestRequireAdmin(t *testing.T) {
+	h := Handler{}
+	for _, tc := range []struct {
+		user auth.User
+		want int
+	}{{auth.User{}, http.StatusUnauthorized}, {auth.User{ID: 1, Role: "officer"}, http.StatusForbidden}} {
+		r := httptest.NewRequest(http.MethodGet, "/api/users", nil)
+		if tc.user.ID != 0 {
+			r = r.WithContext(auth.WithUser(r.Context(), tc.user))
+		}
+		w := httptest.NewRecorder()
+		h.List(w, r)
+		require.Equal(t, tc.want, w.Code)
+	}
+}
+
+func TestPathID(t *testing.T) {
+	for _, id := range []string{"", "0", "-1", "abc", "9223372036854775808"} {
+		r := httptest.NewRequest(http.MethodPatch, "/api/users/"+id, nil)
+		r.SetPathValue("id", id)
+		_, err := pathID(r)
+		require.ErrorIs(t, err, errInvalidInput, id)
+	}
+	r := httptest.NewRequest(http.MethodPatch, "/api/users/12", nil)
+	r.SetPathValue("id", "12")
+	id, err := pathID(r)
+	require.NoError(t, err)
+	require.Equal(t, int64(12), id)
+}
+
+func TestListRejectsInvalidFilters(t *testing.T) {
+	h := Handler{}
+	for _, path := range []string{
+		"/api/users?role=dispatch", "/api/users?active=maybe", "/api/users?unknown=1", "/api/users?role=admin&role=officer",
+	} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r = r.WithContext(auth.WithUser(r.Context(), auth.User{ID: 1, Role: "admin"}))
+		w := httptest.NewRecorder()
+		h.List(w, r)
+		require.Equal(t, http.StatusBadRequest, w.Code, path)
+	}
+}
+
+func jsonDecode(body string, dst any) error {
+	r := httptest.NewRequest(http.MethodPatch, "/api/users/1", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	return httpx.ReadJSON(w, r, dst)
+}
 
 // TODO 3.4 Sanad
 // Cover allocating, moving, omitting and clearing ambulance_id
