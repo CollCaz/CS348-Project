@@ -162,9 +162,3 @@ func readBody(body string, dst any) error {
 }
 
 func ptr[T any](value T) *T { return &value }
-
-// TODO 3.6 Sanad
-// Test each reason separately including busy by vehicle and by profile
-// Old locations and ended assignments shouldn't block dispatch
-// Compare all four reads with an empty fleet and one spanning multiple pages
-// Check ByID sees uncommitted changes through the same tx

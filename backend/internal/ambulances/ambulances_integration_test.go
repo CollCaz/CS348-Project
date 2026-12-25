@@ -113,6 +113,73 @@ func TestEligibilityEmptyFleet(t *testing.T) {
 	require.Zero(t, count)
 }
 
+func TestReadsAgreeAcrossPages(t *testing.T) {
+	db := testutil.NewDB(t)
+	ctx := t.Context()
+	vehicles, total, err := listAmbulances(ctx, db, "", 1, 20)
+	require.NoError(t, err)
+	require.Empty(t, vehicles)
+	require.Zero(t, total)
+
+	// Every third vehicle is off duty and the rest are available.
+	for i := range 25 {
+		name := fmt.Sprintf("page_%d", i)
+		duty := "on_duty"
+		if i%3 == 0 {
+			duty = "off_duty"
+		}
+		availabilityResponder(t, db, name, true, duty, availabilityVehicle(t, db, name, "operational", "current"))
+	}
+
+	var available []Ambulance
+	for page, want := range map[int]int{1: 20, 2: 5, 3: 0} {
+		vehicles, total, err := listAmbulances(ctx, db, "", page, 20)
+		require.NoError(t, err)
+		require.Equal(t, 25, total)
+		require.Len(t, vehicles, want)
+	}
+	for page := 1; page <= 2; page++ {
+		vehicles, _, err := listAmbulances(ctx, db, "", page, 20)
+		require.NoError(t, err)
+		for _, vehicle := range vehicles {
+			one, err := ByID(ctx, db, vehicle.ID)
+			require.NoError(t, err)
+			require.Equal(t, vehicle, one)
+			if vehicle.Available {
+				available = append(available, vehicle)
+			}
+		}
+	}
+	eligible, err := Eligible(ctx, db)
+	require.NoError(t, err)
+	require.Len(t, eligible, 16)
+	require.Equal(t, available, eligible)
+	count, err := CountAvailable(ctx, db)
+	require.NoError(t, err)
+	require.Equal(t, 16, count)
+}
+
+func TestByIDSeesUncommittedChanges(t *testing.T) {
+	db := testutil.NewDB(t)
+	ctx := t.Context()
+	id := availabilityVehicle(t, db, "tx", "operational", "current")
+	availabilityResponder(t, db, "tx", true, "on_duty", id)
+
+	tx, err := db.BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, "UPDATE ambulances SET operational_status = 'out_of_service' WHERE id = $1", id)
+	require.NoError(t, err)
+
+	inside, err := ByID(ctx, tx, id)
+	require.NoError(t, err)
+	require.False(t, inside.Available)
+	require.Equal(t, "out_of_service", *inside.Reason)
+	outside, err := ByID(ctx, db, id)
+	require.NoError(t, err)
+	require.True(t, outside.Available)
+}
+
 func TestUpdateLocation(t *testing.T) {
 	db := testutil.NewDB(t)
 	ctx := t.Context()
