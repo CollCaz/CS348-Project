@@ -63,10 +63,16 @@ func TestStaffAndFleetRoutes(t *testing.T) {
 	require.Greater(t, ambulance.ID, int64(0))
 	require.Equal(t, http.StatusOK, call("admin", http.MethodPatch, fmt.Sprintf("/api/ambulances/%d", ambulance.ID),
 		`{"unit_number":"UNIT-2"}`).Code)
+	require.Equal(t, http.StatusForbidden, call("officer", http.MethodPut,
+		fmt.Sprintf("/api/ambulances/%d/location", ambulance.ID), `{"latitude":0,"longitude":0}`).Code)
+	require.Equal(t, http.StatusOK, call("admin", http.MethodPut,
+		fmt.Sprintf("/api/ambulances/%d/location", ambulance.ID), `{"latitude":0,"longitude":0}`).Code)
 	require.Equal(t, http.StatusOK, call("admin", http.MethodPatch, fmt.Sprintf("/api/users/%d", ids["paramedic"]),
 		fmt.Sprintf(`{"ambulance_id":%d}`, ambulance.ID)).Code)
 	require.Equal(t, http.StatusOK, call("paramedic", http.MethodPut, "/api/responders/me/duty",
 		`{"duty_status":"on_duty"}`).Code)
+	require.Equal(t, http.StatusOK, call("paramedic", http.MethodPut,
+		fmt.Sprintf("/api/ambulances/%d/location", ambulance.ID), `{"latitude":32.9,"longitude":13.2}`).Code)
 	require.Equal(t, http.StatusOK, call("admin", http.MethodPost,
 		fmt.Sprintf("/api/users/%d/reset-password", ids["officer"]), `{"new_password":"new password"}`).Code)
 	require.Equal(t, http.StatusCreated, call("admin", http.MethodPost, "/api/users",

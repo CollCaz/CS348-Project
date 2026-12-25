@@ -1,6 +1,7 @@
 package ambulances
 
 import (
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -56,6 +57,32 @@ func TestUpdateInputNormalize(t *testing.T) {
 	}
 }
 
+func TestLocationInputNormalize(t *testing.T) {
+	for _, tc := range []struct {
+		latitude  float64
+		longitude float64
+	}{
+		{0, 0},
+		{-90, -180},
+		{90, 180},
+	} {
+		in := LocationInput{Latitude: ptr(tc.latitude), Longitude: ptr(tc.longitude)}
+		require.True(t, in.normalize())
+	}
+	for name, in := range map[string]LocationInput{
+		"missing latitude":      {Longitude: ptr(0.0)},
+		"missing longitude":     {Latitude: ptr(0.0)},
+		"latitude below range":  {Latitude: ptr(-90.1), Longitude: ptr(0.0)},
+		"latitude above range":  {Latitude: ptr(90.1), Longitude: ptr(0.0)},
+		"longitude below range": {Latitude: ptr(0.0), Longitude: ptr(-180.1)},
+		"longitude above range": {Latitude: ptr(0.0), Longitude: ptr(180.1)},
+		"NaN":                   {Latitude: ptr(math.NaN()), Longitude: ptr(0.0)},
+		"infinite":              {Latitude: ptr(0.0), Longitude: ptr(math.Inf(1))},
+	} {
+		require.False(t, in.normalize(), name)
+	}
+}
+
 func TestReadInputsRejectNullUnknownAndWrongTypes(t *testing.T) {
 	for _, body := range []string{
 		`{"unit_number":null,"plate_number":"P"}`,
@@ -69,6 +96,10 @@ func TestReadInputsRejectNullUnknownAndWrongTypes(t *testing.T) {
 		var in UpdateInput
 		require.Error(t, readBody(body, &in), body)
 	}
+	var location LocationInput
+	require.NoError(t, readBody(`{"latitude":null,"longitude":0}`, &location))
+	require.False(t, location.normalize())
+	require.Error(t, readBody(`{"latitude":0,"longitude":0,"extra":true}`, &location))
 }
 
 func TestHandlerAccessAndFilters(t *testing.T) {
@@ -83,6 +114,8 @@ func TestHandlerAccessAndFilters(t *testing.T) {
 		{http.MethodGet, "/api/ambulances", "paramedic", http.StatusForbidden},
 		{http.MethodPost, "/api/ambulances", "officer", http.StatusForbidden},
 		{http.MethodPatch, "/api/ambulances/1", "officer", http.StatusForbidden},
+		{http.MethodPut, "/api/ambulances/1/location", "", http.StatusUnauthorized},
+		{http.MethodPut, "/api/ambulances/1/location", "officer", http.StatusForbidden},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		if tc.role != "" {
@@ -96,6 +129,8 @@ func TestHandlerAccessAndFilters(t *testing.T) {
 			h.Create(w, r)
 		case http.MethodPatch:
 			h.Update(w, r)
+		case http.MethodPut:
+			h.UpdateLocation(w, r)
 		}
 		require.Equal(t, tc.want, w.Code)
 	}
@@ -127,13 +162,6 @@ func readBody(body string, dst any) error {
 }
 
 func ptr[T any](value T) *T { return &value }
-
-// TODO 3.5 Sanad
-// Accept zero and both limits
-// Reject missing, null, nonfinite or out of range coordinates
-// Allow admins and current owners during dispatch
-// Deny officers, other paramedics and previous owners
-// Check both coordinates and timestamp change together only on success
 
 // TODO 3.6 Sanad
 // Test each reason separately including busy by vehicle and by profile

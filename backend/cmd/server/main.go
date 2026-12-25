@@ -143,6 +143,7 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux.Handle("GET /api/ambulances", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.List), "admin", "officer"))
 	mux.Handle("POST /api/ambulances", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.Create), "admin"))
 	mux.Handle("PATCH /api/ambulances/{id}", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.Update), "admin"))
+	mux.Handle("PUT /api/ambulances/{id}/location", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.UpdateLocation), "admin", "paramedic"))
 	mux.Handle("PUT /api/responders/me/duty", middleware.RequireSession(db, http.HandlerFunc(userHandlers.SetDuty), "paramedic"))
 	mux.Handle("/", spa("/web"))
 

@@ -78,6 +78,29 @@ func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, vehicle)
 }
 
+func (h Handler) UpdateLocation(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireRole(w, r, "admin", "paramedic")
+	if !ok {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var in LocationInput
+	if err := httpx.ReadJSON(w, r, &in); err != nil {
+		writeError(w, errInvalidInput)
+		return
+	}
+	vehicle, err := updateLocation(r.Context(), h.DB, actor, id, in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, vehicle)
+}
+
 func requireRole(w http.ResponseWriter, r *http.Request, roles ...string) (auth.User, bool) {
 	user, ok := auth.CurrentUser(r.Context())
 	if !ok {
@@ -127,11 +150,9 @@ func writeError(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "Ambulance not found", nil)
 	case errors.Is(err, ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "conflict", "Request conflicts with the current state", nil)
+	case errors.Is(err, errNotOwner):
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "Access denied", nil)
 	default:
 		httpx.WriteJSON(w, http.StatusInternalServerError, nil)
 	}
 }
-
-// TODO 3.5 Sanad
-//   UpdateLocation  PUT /api/ambulances/{id}/location  200 Ambulance
-// Pass the admin or paramedic from the session to the ownership check

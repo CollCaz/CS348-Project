@@ -33,6 +33,11 @@ type UpdateInput struct {
 	OperationalStatus *string `json:"operational_status,omitempty"`
 }
 
+type LocationInput struct {
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+}
+
 func (in *CreateInput) UnmarshalJSON(data []byte) error {
 	type plain CreateInput
 	return decodeObject(data, (*plain)(in))
@@ -60,9 +65,3 @@ func decodeObject(data []byte, dst any) error {
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(dst)
 }
-
-// TODO 3.5 Sanad
-// LocationInput requires finite latitude and longitude including zero
-// Latitude ranges from -90 to 90 and longitude from -180 to 180
-// Ambulance uses *float64 for both and *time.Time for location_updated_at
-// All three start null and timestamps use RFC3339 UTC

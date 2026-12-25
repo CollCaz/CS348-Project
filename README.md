@@ -138,6 +138,7 @@ Successful logins use an HTTP-only session cookie.
 | `GET /api/ambulances` | Admin, officer | List/filter fleet and availability |
 | `POST /api/ambulances` | Admin | Create an ambulance |
 | `PATCH /api/ambulances/{id}` | Admin | Update fleet details or operational state |
+| `PUT /api/ambulances/{id}/location` | Admin, allocated paramedic | Update an ambulance's last known location |
 | `PUT /api/responders/me/duty` | Paramedic | Update own duty status |
 | `POST /api/reports` | Public | Submit a report and location |
 | `GET /api/tracking/{reference}` | Public | Read privacy-preserving report status |
@@ -156,10 +157,9 @@ Successful logins use an HTTP-only session cookie.
 | `GET /api/admin/audit-logs` | Admin | List/filter audit events |
 | `GET /api/health` | Public | Check database readiness |
 
-The ambulance-location, donation, and dashboard routes are not registered yet.
-Ambulance location is waiting on Sanad's task 3.5; his donation and dashboard
-modules are also unfinished. The React views that depend on unavailable routes
-show server errors and do not pretend those operations succeeded.
+Donation and dashboard routes are not registered yet because their backend
+modules are unfinished. The React views that depend on unavailable routes show
+server errors and do not pretend those operations succeeded.
 
 ## Dependencies and limits
 

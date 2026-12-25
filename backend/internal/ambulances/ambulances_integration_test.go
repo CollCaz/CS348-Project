@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/CollCaz/CS348-Project/internal/testutil"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -110,6 +111,81 @@ func TestEligibilityEmptyFleet(t *testing.T) {
 	count, err := CountAvailable(t.Context(), db)
 	require.NoError(t, err)
 	require.Zero(t, count)
+}
+
+func TestUpdateLocation(t *testing.T) {
+	db := testutil.NewDB(t)
+	ctx := t.Context()
+	adminID := availabilityUser(t, db, "admin", "admin", true)
+	ownerID := availabilityUser(t, db, "owner", "paramedic", true)
+	otherID := availabilityUser(t, db, "other", "paramedic", true)
+	ambulanceID := availabilityVehicle(t, db, "location", "operational", "missing")
+	var ownerProfileID, otherProfileID int64
+	err := db.GetContext(ctx, &ownerProfileID, `INSERT INTO responder_profiles (user_id, ambulance_id, duty_status)
+		VALUES ($1, $2, 'on_duty') RETURNING id`, ownerID, ambulanceID)
+	require.NoError(t, err)
+	err = db.GetContext(ctx, &otherProfileID, `INSERT INTO responder_profiles (user_id, duty_status)
+		VALUES ($1, 'on_duty') RETURNING id`, otherID)
+	require.NoError(t, err)
+
+	admin, err := updateLocation(ctx, db, auth.User{ID: adminID, Role: "admin"}, ambulanceID,
+		LocationInput{Latitude: ptr(0.0), Longitude: ptr(0.0)})
+	require.NoError(t, err)
+	require.NotNil(t, admin.LocationUpdatedAt)
+	require.Equal(t, time.UTC, admin.LocationUpdatedAt.Location())
+	require.Equal(t, 0.0, *admin.Latitude)
+	require.Equal(t, 0.0, *admin.Longitude)
+
+	insertAvailabilityAssignment(t, db, adminID, ambulanceID, ownerProfileID, "active")
+	owner, err := updateLocation(ctx, db, auth.User{ID: ownerID, Role: "paramedic"}, ambulanceID,
+		LocationInput{Latitude: ptr(90.0), Longitude: ptr(180.0)})
+	require.NoError(t, err)
+	require.Equal(t, 90.0, *owner.Latitude)
+	require.Equal(t, 180.0, *owner.Longitude)
+	require.False(t, owner.Available)
+	require.Equal(t, "busy", *owner.Reason)
+
+	before := owner
+	_, err = updateLocation(ctx, db, auth.User{ID: otherID, Role: "paramedic"}, ambulanceID,
+		LocationInput{Latitude: ptr(10.0), Longitude: ptr(20.0)})
+	require.ErrorIs(t, err, errNotOwner)
+	_, err = updateLocation(ctx, db, auth.User{ID: adminID, Role: "admin"}, ambulanceID,
+		LocationInput{Latitude: ptr(91.0), Longitude: ptr(20.0)})
+	require.ErrorIs(t, err, errInvalidInput)
+	unchanged, err := ByID(ctx, db, ambulanceID)
+	require.NoError(t, err)
+	require.Equal(t, *before.Latitude, *unchanged.Latitude)
+	require.Equal(t, *before.Longitude, *unchanged.Longitude)
+	require.Equal(t, *before.LocationUpdatedAt, *unchanged.LocationUpdatedAt)
+
+	_, err = updateLocation(ctx, db, auth.User{ID: ownerID, Role: "paramedic"}, ambulanceID,
+		LocationInput{Latitude: ptr(-10.0), Longitude: ptr(-20.0)})
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, "UPDATE responder_profiles SET ambulance_id = NULL WHERE id = $1", ownerProfileID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, "UPDATE responder_profiles SET ambulance_id = $2 WHERE id = $1", otherProfileID, ambulanceID)
+	require.NoError(t, err)
+	_, err = updateLocation(ctx, db, auth.User{ID: ownerID, Role: "paramedic"}, ambulanceID,
+		LocationInput{Latitude: ptr(1.0), Longitude: ptr(2.0)})
+	require.ErrorIs(t, err, errNotOwner)
+	newOwner, err := updateLocation(ctx, db, auth.User{ID: otherID, Role: "paramedic"}, ambulanceID,
+		LocationInput{Latitude: ptr(-90.0), Longitude: ptr(-180.0)})
+	require.NoError(t, err)
+	require.Equal(t, -90.0, *newOwner.Latitude)
+	require.Equal(t, -180.0, *newOwner.Longitude)
+
+	var auditCount int
+	require.NoError(t, db.GetContext(ctx, &auditCount, `SELECT count(*) FROM audit_logs
+		WHERE action = 'ambulance.location' AND entity_type = 'ambulance' AND entity_id = $1`, ambulanceID))
+	require.Equal(t, 4, auditCount)
+	var lastActorID int64
+	require.NoError(t, db.GetContext(ctx, &lastActorID, `SELECT user_id FROM audit_logs
+		WHERE action = 'ambulance.location' AND entity_id = $1 ORDER BY id DESC LIMIT 1`, ambulanceID))
+	require.Equal(t, otherID, lastActorID)
+
+	_, err = updateLocation(ctx, db, auth.User{ID: adminID, Role: "admin"}, ambulanceID+1000,
+		LocationInput{Latitude: ptr(0.0), Longitude: ptr(0.0)})
+	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
 func ambulanceIDs(vehicles []Ambulance) []int64 {

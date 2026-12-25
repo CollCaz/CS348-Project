@@ -2,11 +2,14 @@ package ambulances
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"math"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/CollCaz/CS348-Project/internal/audit"
+	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 )
@@ -14,6 +17,7 @@ import (
 var (
 	ErrConflict     = errors.New("ambulance change conflicts with current state")
 	errInvalidInput = errors.New("invalid ambulance input")
+	errNotOwner     = errors.New("paramedic does not own ambulance")
 )
 
 func (in *CreateInput) normalize() bool {
@@ -51,6 +55,14 @@ func (in *UpdateInput) normalize() bool {
 		}
 	}
 	return true
+}
+
+func (in *LocationInput) normalize() bool {
+	return in.Latitude != nil && in.Longitude != nil &&
+		!math.IsNaN(*in.Latitude) && !math.IsInf(*in.Latitude, 0) &&
+		!math.IsNaN(*in.Longitude) && !math.IsInf(*in.Longitude, 0) &&
+		*in.Latitude >= -90 && *in.Latitude <= 90 &&
+		*in.Longitude >= -180 && *in.Longitude <= 180
 }
 
 func validNumber(value string) bool {
@@ -145,6 +157,58 @@ func updateAmbulance(ctx context.Context, db *sqlx.DB, actorID, id int64, in Upd
 	}
 	if err := tx.Commit(); err != nil {
 		return Ambulance{}, conflictError(err)
+	}
+	return updated, nil
+}
+
+func updateLocation(ctx context.Context, db *sqlx.DB, actor auth.User, id int64, in LocationInput) (Ambulance, error) {
+	if actor.ID <= 0 || id <= 0 || !in.normalize() || (actor.Role != "admin" && actor.Role != "paramedic") {
+		return Ambulance{}, errInvalidInput
+	}
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Ambulance{}, err
+	}
+	defer tx.Rollback()
+
+	var lockedID int64
+	if err := tx.GetContext(ctx, &lockedID, "SELECT id FROM ambulances WHERE id = $1 FOR UPDATE", id); err != nil {
+		return Ambulance{}, err
+	}
+	if actor.Role == "paramedic" {
+		var ownerID int64
+		err := tx.GetContext(ctx, &ownerID, "SELECT user_id FROM responder_profiles WHERE ambulance_id = $1 FOR UPDATE", id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Ambulance{}, errNotOwner
+		}
+		if err != nil {
+			return Ambulance{}, err
+		}
+		if ownerID != actor.ID {
+			return Ambulance{}, errNotOwner
+		}
+		var active bool
+		err = tx.GetContext(ctx, &active, "SELECT is_active FROM users WHERE id = $1 AND role = 'paramedic' FOR UPDATE", ownerID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !active) {
+			return Ambulance{}, errNotOwner
+		}
+		if err != nil {
+			return Ambulance{}, err
+		}
+	}
+
+	if err := saveLocation(ctx, tx, id, *in.Latitude, *in.Longitude); err != nil {
+		return Ambulance{}, err
+	}
+	updated, err := ByID(ctx, tx, id)
+	if err != nil {
+		return Ambulance{}, err
+	}
+	if err := audit.Append(ctx, tx, actor.ID, "ambulance.location", "ambulance", id); err != nil {
+		return Ambulance{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Ambulance{}, err
 	}
 	return updated, nil
 }

@@ -82,8 +82,11 @@ func normalizeLocationTime(vehicle *Ambulance) {
 	}
 }
 
-// TODO 3.5 Sanad
-// Save both coordinates and location_updated_at together using database time
-// Keep only the latest location
+func saveLocation(ctx context.Context, tx *sqlx.Tx, id int64, latitude, longitude float64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE ambulances
+		SET latitude = $2, longitude = $3, location_updated_at = statement_timestamp()
+		WHERE id = $1`, id, latitude, longitude)
+	return err
+}
 
 // The availability query keeps the dashboard and dispatch count on the same rules.
