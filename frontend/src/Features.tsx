@@ -94,8 +94,25 @@ function useLoad<T>(load: () => Promise<T>, dependencies: unknown[] = [], pollMs
 
 type CoordinateInput = { latitude: string; longitude: string };
 
+// Reports a failure only while no tile has loaded, so one missing tile does not hide a usable map.
+function addTiles(map: L.Map, onFailure: (failed: boolean) => void) {
+  let loaded = false;
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  })
+    .on("tileload", () => { loaded = true; onFailure(false); })
+    .on("tileerror", () => { if (!loaded) onFailure(true); })
+    .addTo(map);
+}
+
+function TilesFailed() {
+  return <p role="status" className="my-2 rounded bg-amber-50 p-3 text-amber-950">تعذّر تحميل الخريطة. اعتمد على الإحداثيات المكتوبة في هذه الصفحة.</p>;
+}
+
 function IncidentMap({ coordinates, onChange }: { coordinates: CoordinateInput; onChange: (value: CoordinateInput) => void }) {
   const element = useRef<HTMLDivElement | null>(null);
+  const [tilesFailed, setTilesFailed] = useState(false);
   const map = useRef<L.Map | null>(null);
   const marker = useRef<L.Marker | null>(null);
   const change = useRef(onChange);
@@ -104,10 +121,7 @@ function IncidentMap({ coordinates, onChange }: { coordinates: CoordinateInput; 
   useEffect(() => {
     if (!element.current) return;
     const instance = L.map(element.current, { scrollWheelZoom: false }).setView([32.8872, 13.1913], 12);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(instance);
+    addTiles(instance, setTilesFailed);
     instance.on("click", ({ latlng }: L.LeafletMouseEvent) => {
       change.current({ latitude: latlng.lat.toFixed(6), longitude: latlng.lng.toFixed(6) });
     });
@@ -143,23 +157,21 @@ function IncidentMap({ coordinates, onChange }: { coordinates: CoordinateInput; 
     instance.panTo(point);
   }, [coordinates.latitude, coordinates.longitude]);
 
-  return <div ref={element} aria-label="خريطة اختيار موقع الحادث" className="incident-map" />;
+  return <>{tilesFailed && <TilesFailed />}<div ref={element} aria-label="خريطة اختيار موقع الحادث" className="incident-map" /></>;
 }
 
 function ReportLocationMap({ latitude, longitude }: { latitude: number; longitude: number }) {
   const element = useRef<HTMLDivElement | null>(null);
+  const [tilesFailed, setTilesFailed] = useState(false);
   useEffect(() => {
     if (!element.current) return;
     const instance = L.map(element.current, { scrollWheelZoom: false }).setView([latitude, longitude], 14);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(instance);
+    addTiles(instance, setTilesFailed);
     L.circleMarker([latitude, longitude], { radius: 9, color: "#b91c1c", fillOpacity: 1 })
       .bindTooltip("موقع البلاغ").addTo(instance);
     return () => { instance.remove(); };
   }, [latitude, longitude]);
-  return <div ref={element} aria-label="خريطة موقع البلاغ" className="incident-map my-3" />;
+  return <>{tilesFailed && <TilesFailed />}<div ref={element} aria-label="خريطة موقع البلاغ" className="incident-map my-3" /></>;
 }
 
 function SubmitReport({ onTrackReference }: { onTrackReference?: (reference: string) => void }) {
@@ -285,7 +297,7 @@ export function PublicReports() {
     }, 10000);
     return () => window.clearInterval(timer);
   }, [trackingReference, tracking?.status]);
-  return <div className="space-y-8"><section className="card"><h1 className="page-title">تقديم بلاغ تجريبي</h1><p className="mb-4 text-slate-700">هذا النموذج لا يرسل مساعدة فعلية. اتصل بخدمات الطوارئ المحلية عند الحاجة.</p><SubmitReport onTrackReference={(value) => { void lookupReference(value); }} /></section>
+  return <div className="space-y-8"><section className="card"><h1 className="page-title">تقديم بلاغ تجريبي</h1><p className="mb-4 text-slate-700">هذا النموذج لا يرسل مساعدة فعلية. في الحالات الطارئة الحقيقية <a className="font-bold underline" href="tel:1412">اتصل بمركز طب الطوارئ والدعم: <span dir="ltr">1412</span></a>.</p><SubmitReport onTrackReference={(value) => { void lookupReference(value); }} /></section>
     <section className="card"><h2 className="page-title">متابعة بلاغ</h2><form onSubmit={track} className="flex flex-wrap items-end gap-3"><label className="w-full max-w-md">رقم المرجع<input required dir="ltr" className="form-input" value={reference} onChange={(event) => setReference(event.target.value)} /></label><button className="action" disabled={busy}>{busy ? "جارٍ البحث…" : "متابعة"}</button></form>
       {Boolean(error) && <ErrorMessage error={error} />}{tracking && <div className="mt-4 space-y-1 rounded-lg bg-slate-50 p-4" role="status"><p className="flex items-center gap-2">الحالة: <StatusBadge status={tracking.status} /></p><p>تاريخ الإنشاء: <time dateTime={tracking.created_at}>{new Date(tracking.created_at).toLocaleString("ar-LY")}</time></p><p>آخر تحديث: <time dateTime={tracking.updated_at}>{new Date(tracking.updated_at).toLocaleString("ar-LY")}</time></p></div>}</section></div>;
 }
@@ -667,15 +679,13 @@ function LocationUpdate({ ambulance, onUpdated }: { ambulance: { id: number; uni
 
 function AssignmentRouteMap({ route }: { route: RouteResult }) {
   const element = useRef<HTMLDivElement | null>(null);
+  const [tilesFailed, setTilesFailed] = useState(false);
   useEffect(() => {
     if (!element.current) return;
     const origin: L.LatLngTuple = [route.origin.latitude, route.origin.longitude];
     const destination: L.LatLngTuple = [route.destination.latitude, route.destination.longitude];
     const instance = L.map(element.current, { scrollWheelZoom: false });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(instance);
+    addTiles(instance, setTilesFailed);
     L.circleMarker(origin, { radius: 8, color: "#0f766e", fillOpacity: 1 }).bindTooltip("موقع المركبة").addTo(instance);
     L.circleMarker(destination, { radius: 8, color: "#b91c1c", fillOpacity: 1 }).bindTooltip("موقع البلاغ").addTo(instance);
     if (route.available && route.geometry) {
@@ -685,7 +695,7 @@ function AssignmentRouteMap({ route }: { route: RouteResult }) {
     instance.fitBounds(L.latLngBounds([origin, destination]), { padding: [20, 20], maxZoom: 15 });
     return () => { instance.remove(); };
   }, [route]);
-  return <div ref={element} aria-label="خريطة المركبة والبلاغ والمسار المتاح" className="incident-map my-3" />;
+  return <>{tilesFailed && <TilesFailed />}<div ref={element} aria-label="خريطة المركبة والبلاغ والمسار المتاح" className="incident-map my-3" /></>;
 }
 
 export function AdminConsole() {

@@ -118,7 +118,7 @@ function ServiceDirectory() {
     <>
       <h1 className="text-2xl font-bold">دليل الخدمات</h1>
       <p className="mt-2 text-slate-600">
-        هذه نسخة تجريبية، وقد لا تتوفر بعض الخدمات حتى تكتمل نقاط اتصال الخادم.
+        قدّم بلاغًا تجريبيًا أو تابعه، واطّلع على طلبات التبرع بالدم والإرشادات الأولية.
       </p>
       <p role="status" className="mt-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-700">
         {health === "loading" && "جارٍ التحقق من اتصال النظام…"}
