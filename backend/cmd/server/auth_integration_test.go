@@ -115,6 +115,42 @@ func TestLogin(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
+func TestParamedicMeIncludesAllocation(t *testing.T) {
+	db := testutil.NewDB(t)
+	ctx := t.Context()
+	hash, err := auth.HashPassword("test password")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO users (name, email, phone, password_hash, role)
+		VALUES ('Medic', 'medic@example.org', '123', $1, 'paramedic')`, hash)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO ambulances (unit_number, plate_number)
+		VALUES ('UNIT-1', 'PLATE-1')`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO responder_profiles (user_id, ambulance_id, duty_status)
+		VALUES (1, 1, 'on_duty')`)
+	require.NoError(t, err)
+
+	cfg := config.Config{AppOrigin: "http://localhost:8080", SessionTTL: time.Hour}
+	handler := routes(cfg, db)
+	login := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"email":"medic@example.org","password":"test password"}`))
+	login.Header.Set("Origin", cfg.AppOrigin)
+	loginRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(loginRecorder, login)
+	require.Equal(t, http.StatusOK, loginRecorder.Code)
+	const profile = `{"id":1,"name":"Medic","email":"medic@example.org","phone":"123","role":"paramedic","is_active":true,
+		"responder":{"id":1,"duty_status":"on_duty","ambulance":{"id":1,"unit_number":"UNIT-1"}}}`
+	require.JSONEq(t, profile, loginRecorder.Body.String())
+	cookies := loginRecorder.Result().Cookies()
+	require.Len(t, cookies, 1)
+
+	me := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	me.AddCookie(cookies[0])
+	meRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(meRecorder, me)
+	require.Equal(t, http.StatusOK, meRecorder.Code)
+	require.JSONEq(t, profile, meRecorder.Body.String())
+}
+
 func TestChangePasswordRoute(t *testing.T) {
 	db := testutil.NewDB(t)
 	ctx := t.Context()

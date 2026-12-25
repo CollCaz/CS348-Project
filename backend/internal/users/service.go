@@ -17,9 +17,10 @@ import (
 )
 
 var (
-	ErrConflict     = errors.New("user change conflicts with current state")
-	errInvalidInput = errors.New("invalid user input")
-	phonePattern    = regexp.MustCompile(`^\+?[0-9 ().-]+$`)
+	ErrConflict          = errors.New("user change conflicts with current state")
+	errInvalidInput      = errors.New("invalid user input")
+	errAmbulanceNotFound = errors.New("ambulance not found")
+	phonePattern         = regexp.MustCompile(`^\+?[0-9 ().-]+$`)
 )
 
 var roles = []string{"admin", "officer", "paramedic"}
@@ -34,8 +35,14 @@ func (in *CreateInput) normalize() bool {
 }
 
 func (in *UpdateInput) normalize() bool {
-	if in.Name == nil && in.Email == nil && in.Phone == nil && in.IsActive == nil {
+	if in.Name == nil && in.Email == nil && in.Phone == nil && in.IsActive == nil && !in.ambulanceIDSet && in.AmbulanceID == nil {
 		return false
+	}
+	if in.AmbulanceID != nil {
+		in.ambulanceIDSet = true
+		if *in.AmbulanceID <= 0 {
+			return false
+		}
 	}
 	if in.Name != nil {
 		*in.Name = strings.TrimSpace(*in.Name)
@@ -115,6 +122,9 @@ func updateUser(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateIn
 	if err := tx.GetContext(ctx, &role, "SELECT role FROM users WHERE id = $1", id); err != nil {
 		return User{}, err
 	}
+	if in.ambulanceIDSet && role != "paramedic" {
+		return User{}, errInvalidInput
+	}
 	var activeAdmins []int64
 	if role == "admin" && in.IsActive != nil && !*in.IsActive {
 		if err := sqlx.SelectContext(ctx, tx, &activeAdmins, `SELECT id FROM users
@@ -123,12 +133,14 @@ func updateUser(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateIn
 		}
 	}
 
-	var responderID int64
-	if role == "paramedic" && in.IsActive != nil && !*in.IsActive {
-		responderID, err = lockResponder(ctx, tx, id)
+	var responder *responderState
+	disabling := in.IsActive != nil && !*in.IsActive
+	if role == "paramedic" && (disabling || in.ambulanceIDSet) {
+		locked, err := lockResponder(ctx, tx, id, in.AmbulanceID, in.ambulanceIDSet)
 		if err != nil {
 			return User{}, err
 		}
+		responder = &locked
 	}
 
 	var user User
@@ -139,17 +151,16 @@ func updateUser(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateIn
 	if user.Role == "admin" && user.IsActive && in.IsActive != nil && !*in.IsActive && len(activeAdmins) <= 1 {
 		return User{}, ErrConflict
 	}
-	if user.Role == "paramedic" && responderID != 0 && in.IsActive != nil && !*in.IsActive {
-		var busy bool
-		if err := tx.GetContext(ctx, &busy, `SELECT EXISTS (
-			SELECT 1 FROM dispatch_assignments WHERE responder_id = $1 AND status = 'active')`, responderID); err != nil {
+	allocationChanged := responder != nil && in.ambulanceIDSet && !sameAmbulance(responder.AmbulanceID, in.AmbulanceID)
+	if responder != nil && (disabling || allocationChanged) {
+		busy, err := hasActiveAssignment(ctx, tx, responder.ID, responder.AmbulanceID, in.AmbulanceID)
+		if err != nil {
 			return User{}, err
 		}
 		if busy {
 			return User{}, ErrConflict
 		}
 	}
-
 	if in.Name != nil {
 		user.Name = *in.Name
 	}
@@ -161,6 +172,11 @@ func updateUser(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateIn
 	}
 	if in.IsActive != nil {
 		user.IsActive = *in.IsActive
+	}
+	if allocationChanged {
+		if _, err := tx.ExecContext(ctx, "UPDATE responder_profiles SET ambulance_id = $2 WHERE id = $1", responder.ID, in.AmbulanceID); err != nil {
+			return User{}, conflictError(err)
+		}
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE users SET name = $2, email = $3, phone = $4, is_active = $5 WHERE id = $1`,
 		user.ID, user.Name, user.Email, user.Phone, user.IsActive)
@@ -220,21 +236,39 @@ func resetPassword(ctx context.Context, db *sqlx.DB, actorID, id int64, password
 	return tx.Commit()
 }
 
-func lockResponder(ctx context.Context, tx *sqlx.Tx, userID int64) (int64, error) {
+type responderState struct {
+	ID          int64
+	AmbulanceID *int64
+}
+
+func lockResponder(ctx context.Context, tx *sqlx.Tx, userID int64, requested *int64, allocationSet bool) (responderState, error) {
 	var current struct {
+		ID          int64         `db:"id"`
 		AmbulanceID sql.NullInt64 `db:"ambulance_id"`
 	}
-	err := tx.GetContext(ctx, &current, "SELECT ambulance_id FROM responder_profiles WHERE user_id = $1", userID)
+	err := tx.GetContext(ctx, &current, "SELECT id, ambulance_id FROM responder_profiles WHERE user_id = $1", userID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+		return responderState{}, ErrConflict
 	}
 	if err != nil {
-		return 0, err
+		return responderState{}, err
 	}
+	ambulanceIDs := make([]int64, 0, 2)
 	if current.AmbulanceID.Valid {
-		var ambulanceID int64
-		if err := tx.GetContext(ctx, &ambulanceID, "SELECT id FROM ambulances WHERE id = $1 FOR UPDATE", current.AmbulanceID.Int64); err != nil {
-			return 0, err
+		ambulanceIDs = append(ambulanceIDs, current.AmbulanceID.Int64)
+	}
+	if allocationSet && requested != nil {
+		ambulanceIDs = append(ambulanceIDs, *requested)
+	}
+	slices.Sort(ambulanceIDs)
+	ambulanceIDs = slices.Compact(ambulanceIDs)
+	for _, ambulanceID := range ambulanceIDs {
+		var lockedID int64
+		if err := tx.GetContext(ctx, &lockedID, "SELECT id FROM ambulances WHERE id = $1 FOR UPDATE", ambulanceID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) && allocationSet && requested != nil && *requested == ambulanceID {
+				return responderState{}, errAmbulanceNotFound
+			}
+			return responderState{}, err
 		}
 	}
 	var locked struct {
@@ -242,29 +276,102 @@ func lockResponder(ctx context.Context, tx *sqlx.Tx, userID int64) (int64, error
 		AmbulanceID sql.NullInt64 `db:"ambulance_id"`
 	}
 	if err := tx.GetContext(ctx, &locked, "SELECT id, ambulance_id FROM responder_profiles WHERE user_id = $1 FOR UPDATE", userID); err != nil {
-		return 0, err
+		return responderState{}, err
 	}
-	if current.AmbulanceID != locked.AmbulanceID {
-		return 0, ErrConflict
+	if current.ID != locked.ID || current.AmbulanceID != locked.AmbulanceID {
+		return responderState{}, ErrConflict
 	}
-	return locked.ID, nil
+	state := responderState{ID: locked.ID}
+	if locked.AmbulanceID.Valid {
+		state.AmbulanceID = &locked.AmbulanceID.Int64
+	}
+	return state, nil
+}
+
+func sameAmbulance(current, requested *int64) bool {
+	if current == nil || requested == nil {
+		return current == nil && requested == nil
+	}
+	return *current == *requested
+}
+
+func hasActiveAssignment(ctx context.Context, tx *sqlx.Tx, responderID int64, current, requested *int64) (bool, error) {
+	var busy bool
+	err := tx.GetContext(ctx, &busy, `SELECT EXISTS (
+		SELECT 1 FROM dispatch_assignments
+		WHERE status = 'active' AND (responder_id = $1 OR ambulance_id = $2 OR ambulance_id = $3))`,
+		responderID, idOrZero(current), idOrZero(requested))
+	return busy, err
+}
+
+func idOrZero(id *int64) int64 {
+	if id == nil {
+		return 0
+	}
+	return *id
+}
+
+func setDuty(ctx context.Context, db *sqlx.DB, userID int64, in DutyInput) (Responder, error) {
+	in.DutyStatus = strings.TrimSpace(in.DutyStatus)
+	if userID <= 0 || (in.DutyStatus != "on_duty" && in.DutyStatus != "off_duty") {
+		return Responder{}, errInvalidInput
+	}
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Responder{}, err
+	}
+	defer tx.Rollback()
+
+	var role string
+	if err := tx.GetContext(ctx, &role, "SELECT role FROM users WHERE id = $1", userID); err != nil {
+		return Responder{}, err
+	}
+	if role != "paramedic" {
+		return Responder{}, errInvalidInput
+	}
+	responder, err := lockResponder(ctx, tx, userID, nil, false)
+	if err != nil {
+		return Responder{}, err
+	}
+	var active bool
+	if err := tx.GetContext(ctx, &active, "SELECT is_active FROM users WHERE id = $1 FOR UPDATE", userID); err != nil {
+		return Responder{}, err
+	}
+	if !active {
+		return Responder{}, ErrConflict
+	}
+	if in.DutyStatus == "off_duty" {
+		busy, err := hasActiveAssignment(ctx, tx, responder.ID, responder.AmbulanceID, nil)
+		if err != nil {
+			return Responder{}, err
+		}
+		if busy {
+			return Responder{}, ErrConflict
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE responder_profiles SET duty_status = $2 WHERE id = $1", responder.ID, in.DutyStatus); err != nil {
+		return Responder{}, err
+	}
+	if err := audit.Append(ctx, tx, userID, "responder.duty", "responder", responder.ID); err != nil {
+		return Responder{}, err
+	}
+	updated, err := ResponderForUser(ctx, tx, userID)
+	if err != nil {
+		return Responder{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Responder{}, err
+	}
+	return updated, nil
 }
 
 func conflictError(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_email_key" {
-		return ErrConflict
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		switch pgErr.ConstraintName {
+		case "users_email_key", "responder_profiles_ambulance_id_key":
+			return ErrConflict
+		}
 	}
 	return err
 }
-
-// TODO 3.4 Sanad
-//   func setDuty(ctx context.Context, db *sqlx.DB, userID int64, in DutyInput) (Responder, error)
-// Keep the same lock order for allocation and duty changes
-// For moves lock both ambulances in ID order before the profile
-// Keep allocation one to one and reject taking an allocated vehicle
-// Check active dispatch_assignments for the profile and either vehicle
-// If busy return 409 on reallocation, removal, deactivation or going off duty
-// On duty without a vehicle still means unavailable
-// Include allocation in user.update
-// Audit responder.duty against entity responder and its profile ID

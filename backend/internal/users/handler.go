@@ -100,13 +100,35 @@ func (h Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, struct{}{})
 }
 
+func (h Handler) SetDuty(w http.ResponseWriter, r *http.Request) {
+	actor, ok := requireRole(w, r, "paramedic")
+	if !ok {
+		return
+	}
+	var in DutyInput
+	if err := httpx.ReadJSON(w, r, &in); err != nil {
+		writeError(w, errInvalidInput)
+		return
+	}
+	responder, err := setDuty(r.Context(), h.DB, actor.ID, in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, responder)
+}
+
 func requireAdmin(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
+	return requireRole(w, r, "admin")
+}
+
+func requireRole(w http.ResponseWriter, r *http.Request, roles ...string) (auth.User, bool) {
 	user, ok := auth.CurrentUser(r.Context())
 	if !ok {
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in required", nil)
 		return auth.User{}, false
 	}
-	if user.Role != "admin" {
+	if !slices.Contains(roles, user.Role) {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "Access denied", nil)
 		return auth.User{}, false
 	}
@@ -152,6 +174,8 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errInvalidInput):
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "Invalid input", nil)
+	case errors.Is(err, errAmbulanceNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "Ambulance not found", nil)
 	case errors.Is(err, sql.ErrNoRows):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "User not found", nil)
 	case errors.Is(err, ErrConflict):
@@ -160,8 +184,3 @@ func writeError(w http.ResponseWriter, err error) {
 		httpx.WriteJSON(w, http.StatusInternalServerError, nil)
 	}
 }
-
-// TODO 3.4 Sanad
-//   SetDuty  PUT /api/responders/me/duty  200 Responder
-// Paramedics can only change their own duty using their session user ID
-// Keep allocation in the admin PATCH

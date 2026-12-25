@@ -23,6 +23,7 @@ import (
 	"github.com/CollCaz/CS348-Project/internal/notifications"
 	"github.com/CollCaz/CS348-Project/internal/reports"
 	"github.com/CollCaz/CS348-Project/internal/routing"
+	"github.com/CollCaz/CS348-Project/internal/users"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -94,7 +95,22 @@ func health(ping func(context.Context) error) http.HandlerFunc {
 func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/health", health(db.PingContext))
-	staff := auth.Handler{DB: db, CookieSecure: cfg.CookieSecure, SessionTTL: cfg.SessionTTL}
+	staff := auth.Handler{
+		DB: db, CookieSecure: cfg.CookieSecure, SessionTTL: cfg.SessionTTL,
+		ResponderLookup: func(ctx context.Context, q sqlx.ExtContext, userID int64) (auth.StaffResponder, error) {
+			responder, err := users.ResponderForUser(ctx, q, userID)
+			if err != nil {
+				return auth.StaffResponder{}, err
+			}
+			profile := auth.StaffResponder{ID: responder.ID, DutyStatus: responder.DutyStatus}
+			if responder.Ambulance != nil {
+				profile.Ambulance = &auth.StaffAmbulanceRef{
+					ID: responder.Ambulance.ID, UnitNumber: responder.Ambulance.UnitNumber,
+				}
+			}
+			return profile, nil
+		},
+	}
 	reportHandlers := reports.Handler{DB: db}
 	dispatchHandlers := dispatch.Handler{DB: db, Provider: routing.NewOSRM(cfg.OSRMBaseURL, cfg.OSRMTimeout)}
 	mux.HandleFunc("POST /api/reports", reportHandlers.Submit)

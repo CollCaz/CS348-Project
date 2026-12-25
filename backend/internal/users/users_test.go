@@ -44,6 +44,29 @@ func TestUpdateInputKeepsOmittedAndFalse(t *testing.T) {
 	require.True(t, in.normalize())
 }
 
+func TestUpdateInputTracksAmbulanceNull(t *testing.T) {
+	var omitted UpdateInput
+	require.NoError(t, jsonDecode(`{"name":"Medic"}`, &omitted))
+	require.False(t, omitted.ambulanceIDSet)
+
+	var cleared UpdateInput
+	require.NoError(t, jsonDecode(`{"ambulance_id":null}`, &cleared))
+	require.True(t, cleared.ambulanceIDSet)
+	require.Nil(t, cleared.AmbulanceID)
+	require.True(t, cleared.normalize())
+
+	var allocated UpdateInput
+	require.NoError(t, jsonDecode(`{"ambulance_id":7}`, &allocated))
+	require.True(t, allocated.ambulanceIDSet)
+	require.Equal(t, int64(7), *allocated.AmbulanceID)
+	require.True(t, allocated.normalize())
+
+	for _, id := range []int64{0, -1} {
+		in := UpdateInput{AmbulanceID: &id}
+		require.False(t, in.normalize())
+	}
+}
+
 func TestUpdateInputRejectsNullUnknownAndWrongTypes(t *testing.T) {
 	for _, body := range []string{
 		`{"name":null}`, `{"name":"Medic","role":"officer"}`, `{"is_active":"false"}`, `[]`, `null`,
@@ -67,6 +90,22 @@ func TestRequireAdmin(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		h.List(w, r)
+		require.Equal(t, tc.want, w.Code)
+	}
+}
+
+func TestSetDutyRequiresParamedic(t *testing.T) {
+	h := Handler{}
+	for _, tc := range []struct {
+		role string
+		want int
+	}{{"", http.StatusUnauthorized}, {"officer", http.StatusForbidden}} {
+		r := httptest.NewRequest(http.MethodPut, "/api/responders/me/duty", strings.NewReader(`{"duty_status":"on_duty"}`))
+		if tc.role != "" {
+			r = r.WithContext(auth.WithUser(r.Context(), auth.User{ID: 1, Role: tc.role}))
+		}
+		w := httptest.NewRecorder()
+		h.SetDuty(w, r)
 		require.Equal(t, tc.want, w.Code)
 	}
 }
@@ -103,11 +142,3 @@ func jsonDecode(body string, dst any) error {
 	w := httptest.NewRecorder()
 	return httpx.ReadJSON(w, r, dst)
 }
-
-// TODO 3.4 Sanad
-// Cover allocating, moving, omitting and clearing ambulance_id
-// Compare list and profile results with distinct user and profile IDs
-// Reject nonparamedics and missing or taken vehicles
-// Race two allocations for one vehicle and expect one success and one 409
-// Test both duty states and deny changes to someone else's duty
-// Check busy restrictions before release and success afterward with history intact

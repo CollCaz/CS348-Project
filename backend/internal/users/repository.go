@@ -82,6 +82,17 @@ func userByID(ctx context.Context, q sqlx.ExtContext, id int64) (User, error) {
 	return row.user(), nil
 }
 
+func ResponderForUser(ctx context.Context, q sqlx.ExtContext, userID int64) (Responder, error) {
+	user, err := userByID(ctx, q, userID)
+	if err != nil {
+		return Responder{}, err
+	}
+	if user.Responder == nil {
+		return Responder{}, sql.ErrNoRows
+	}
+	return *user.Responder, nil
+}
+
 func (row userRow) user() User {
 	user := User{ID: row.ID, Name: row.Name, Email: row.Email, Phone: row.Phone, Role: row.Role, IsActive: row.IsActive}
 	if row.ResponderID.Valid {
@@ -93,11 +104,3 @@ func (row userRow) user() User {
 	}
 	return user
 }
-
-// TODO 3.4 Sanad
-//   func ResponderForUser(ctx context.Context, q sqlx.ExtContext, userID int64) (Responder, error)
-// Find responder_profiles by user_id and include the allocated ambulance
-// Return sql.ErrNoRows for a missing profile
-// Keep every user when joining profiles and ambulances for the staff list
-// Use profile IDs for dispatch_assignments.responder_id and user IDs for sessions
-// Change ambulance_id and duty_status on the profile without touching history

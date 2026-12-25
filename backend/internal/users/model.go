@@ -36,13 +36,15 @@ type CreateInput struct {
 }
 
 type UpdateInput struct {
-	Name     *string `json:"name,omitempty"`
-	Email    *string `json:"email,omitempty"`
-	Phone    *string `json:"phone,omitempty"`
-	IsActive *bool   `json:"is_active,omitempty"`
+	Name           *string `json:"name,omitempty"`
+	Email          *string `json:"email,omitempty"`
+	Phone          *string `json:"phone,omitempty"`
+	IsActive       *bool   `json:"is_active,omitempty"`
+	AmbulanceID    *int64  `json:"ambulance_id,omitempty"`
+	ambulanceIDSet bool
 }
 
-// UnmarshalJSON rejects null patch fields while preserving omitted fields.
+// UnmarshalJSON allows null only for ambulance_id.
 func (in *UpdateInput) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -51,7 +53,12 @@ func (in *UpdateInput) UnmarshalJSON(data []byte) error {
 	if fields == nil {
 		return errors.New("expected object")
 	}
-	for _, value := range fields {
+	in.ambulanceIDSet = false
+	for key, value := range fields {
+		if key == "ambulance_id" {
+			in.ambulanceIDSet = true
+			continue
+		}
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return errors.New("null is not allowed")
 		}
@@ -66,11 +73,6 @@ type ResetPasswordInput struct {
 	NewPassword string `json:"new_password"`
 }
 
-// TODO 3.4 Sanad
-// Only paramedics get responder in User
-// Responder has profile id, duty_status and ambulance
-// Ambulance is id and unit_number or null
-// I'll reuse Responder for GET /api/auth/me
-// For paramedics UpdateInput also accepts ambulance_id
-// Omit to keep, send null to clear or a positive ID to allocate
-// DutyInput takes duty_status only, either on_duty or off_duty
+type DutyInput struct {
+	DutyStatus string `json:"duty_status"`
+}
