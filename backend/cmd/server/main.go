@@ -17,8 +17,10 @@ import (
 	"github.com/CollCaz/CS348-Project/internal/audit"
 	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/CollCaz/CS348-Project/internal/config"
+	"github.com/CollCaz/CS348-Project/internal/dashboard"
 	"github.com/CollCaz/CS348-Project/internal/database"
 	"github.com/CollCaz/CS348-Project/internal/dispatch"
+	"github.com/CollCaz/CS348-Project/internal/donations"
 	"github.com/CollCaz/CS348-Project/internal/httpx"
 	"github.com/CollCaz/CS348-Project/internal/middleware"
 	"github.com/CollCaz/CS348-Project/internal/notifications"
@@ -145,6 +147,13 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux.Handle("PATCH /api/ambulances/{id}", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.Update), "admin"))
 	mux.Handle("PUT /api/ambulances/{id}/location", middleware.RequireSession(db, http.HandlerFunc(ambulanceHandlers.UpdateLocation), "admin", "paramedic"))
 	mux.Handle("PUT /api/responders/me/duty", middleware.RequireSession(db, http.HandlerFunc(userHandlers.SetDuty), "paramedic"))
+	donationHandlers := donations.Handler{DB: db}
+	mux.HandleFunc("GET /api/donations", donationHandlers.List)
+	mux.Handle("GET /api/admin/donations", middleware.RequireSession(db, http.HandlerFunc(donationHandlers.ListAdmin), "admin"))
+	mux.Handle("POST /api/donations", middleware.RequireSession(db, http.HandlerFunc(donationHandlers.Create), "admin"))
+	mux.Handle("PATCH /api/donations/{id}", middleware.RequireSession(db, http.HandlerFunc(donationHandlers.Update), "admin"))
+	dashboardHandlers := dashboard.Handler{DB: db}
+	mux.Handle("GET /api/admin/dashboard", middleware.RequireSession(db, http.HandlerFunc(dashboardHandlers.Get), "admin"))
 	mux.Handle("/", spa("/web"))
 
 	handler := middleware.RateLimit(mux)

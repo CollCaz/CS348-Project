@@ -154,12 +154,13 @@ Successful logins use an HTTP-only session cookie.
 | `GET /api/assignments/{id}/route` | Signed-in staff; paramedics see their own | Read route or an explicit unavailable result |
 | `GET /api/notifications` | Signed-in staff | List own notifications |
 | `PATCH /api/notifications/{id}/read` | Notification owner | Mark a notification as read |
+| `GET /api/donations` | Public | List open blood donation requests |
+| `GET /api/admin/donations` | Admin | List/filter all blood donation requests |
+| `POST /api/donations` | Admin | Create an open blood donation request |
+| `PATCH /api/donations/{id}` | Admin | Edit or close/reopen a blood donation request |
+| `GET /api/admin/dashboard` | Admin | Read report and fleet summary counts |
 | `GET /api/admin/audit-logs` | Admin | List/filter audit events |
 | `GET /api/health` | Public | Check database readiness |
-
-Donation and dashboard routes are not registered yet because their backend
-modules are unfinished. The React views that depend on unavailable routes show
-server errors and do not pretend those operations succeeded.
 
 ## Dependencies and limits
 
