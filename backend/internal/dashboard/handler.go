@@ -1,14 +1,31 @@
 package dashboard
 
-// TODO 8.3 Sanad
-// I'll register the route and handle sessions
-// Use Handler with DB *sqlx.DB
-//
-//   Get  GET /api/admin/dashboard  admin  200 Summary
-//   func (h Handler) Get(w http.ResponseWriter, r *http.Request)
-//
-// I'll provide auth.CurrentUser(ctx context.Context) (auth.User, bool) in 2.3
-// Check the session user's Role before calling summary
-// Return 401 without a session and 403 unless the role is admin
-// This takes no body, filters or pagination
-// Use httpx for JSON and errors and keep 500 responses generic
+import (
+	"net/http"
+
+	"github.com/CollCaz/CS348-Project/internal/auth"
+	"github.com/CollCaz/CS348-Project/internal/httpx"
+	"github.com/jmoiron/sqlx"
+)
+
+type Handler struct {
+	DB *sqlx.DB
+}
+
+func (h Handler) Get(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.CurrentUser(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in required", nil)
+		return
+	}
+	if user.Role != "admin" {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", "Access denied", nil)
+		return
+	}
+	result, err := summary(r.Context(), h.DB)
+	if err != nil {
+		httpx.WriteJSON(w, http.StatusInternalServerError, nil)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}

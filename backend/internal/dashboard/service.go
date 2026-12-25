@@ -1,7 +1,19 @@
 package dashboard
 
-// TODO 8.3 Sanad
-//   func summary(ctx context.Context, db *sqlx.DB) (Summary, error)
-//
-// Pass the request context and db to countReports and countFleet
-// Return the first error and only build Summary when both reads succeed
+import (
+	"context"
+
+	"github.com/jmoiron/sqlx"
+)
+
+func summary(ctx context.Context, db *sqlx.DB) (Summary, error) {
+	reports, err := countReports(ctx, db)
+	if err != nil {
+		return Summary{}, err
+	}
+	fleet, err := countFleet(ctx, db)
+	if err != nil {
+		return Summary{}, err
+	}
+	return Summary{Reports: reports, Fleet: fleet}, nil
+}

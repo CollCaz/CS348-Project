@@ -1,12 +1,24 @@
 package dashboard
 
-// TODO 8.1 Sanad
-// ReportCounts has pending, reviewed, assigned, en_route, arrived, completed and cancelled
-// Use int for all counts and snake_case JSON
-// Always include zero values
+type ReportCounts struct {
+	Pending   int `json:"pending"`
+	Reviewed  int `json:"reviewed"`
+	Assigned  int `json:"assigned"`
+	EnRoute   int `db:"en_route" json:"en_route"`
+	Arrived   int `json:"arrived"`
+	Completed int `json:"completed"`
+	Cancelled int `json:"cancelled"`
+}
 
-// TODO 8.2 Sanad
-// FleetCounts has total, operational, out_of_service, available and active_assignments
+type FleetCounts struct {
+	Total             int `json:"total"`
+	Operational       int `json:"operational"`
+	OutOfService      int `db:"out_of_service" json:"out_of_service"`
+	Available         int `json:"available"`
+	ActiveAssignments int `db:"active_assignments" json:"active_assignments"`
+}
 
-// TODO 8.3 Sanad
-// Summary returns only reports as ReportCounts and fleet as FleetCounts
+type Summary struct {
+	Reports ReportCounts `json:"reports"`
+	Fleet   FleetCounts  `json:"fleet"`
+}
