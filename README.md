@@ -147,7 +147,8 @@ Successful logins use an HTTP-only session cookie.
 | `GET /api/tracking/{reference}` | Public | Read privacy-preserving report status |
 | `GET /api/reports` | Admin, officer | List/filter reports |
 | `GET /api/reports/{id}` | Admin, officer, owning paramedic | Read report details and history |
-| `POST /api/reports/{id}/review` | Officer | Record category and priority assessment |
+| `PATCH /api/reports/{id}` | Admin | Correct details of a report that is not completed or cancelled |
+| `POST /api/reports/{id}/review` | Admin, officer | Record category and priority assessment |
 | `POST /api/reports/{id}/cancel` | Admin, officer | Cancel a pending, reviewed or assigned report |
 | `GET /api/reports/{id}/candidates` | Admin, officer | Rank eligible ambulances by travel time or distance |
 | `POST /api/reports/{id}/assignments` | Admin, officer | Assign a reviewed report to a vehicle ID |

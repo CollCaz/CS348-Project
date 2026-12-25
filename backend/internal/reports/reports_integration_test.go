@@ -528,3 +528,48 @@ func TestUnexpectedErrorsAreGeneric(t *testing.T) {
 		require.JSONEq(t, internalError, w.Body.String())
 	}
 }
+
+func TestAdminReview(t *testing.T) {
+	db := newDB(t)
+	addReport(t, db, "pending", "injury", "", day)
+	const input = `{"category":"other","priority":"low"}`
+	require.Equal(t, http.StatusOK, send(Handler{DB: db}, admin, "POST", "/api/reports/1/review", input).Code)
+	require.Equal(t, 1, count(t, db, "emergency_reports WHERE status = 'reviewed' AND category = 'other' AND priority = 'low' AND reviewed_by = 1"))
+	require.Equal(t, 1, count(t, db, "status_history WHERE status = 'reviewed' AND changed_by = 1"))
+	require.Equal(t, 1, count(t, db, "audit_logs WHERE user_id = 1 AND action = 'report.review' AND entity_id = 1"))
+	require.Equal(t, http.StatusConflict, send(Handler{DB: db}, admin, "POST", "/api/reports/1/review", input).Code)
+}
+
+func TestAdminUpdate(t *testing.T) {
+	db := newDB(t)
+	h := Handler{DB: db}
+	addReport(t, db, "pending", "injury", "", day)
+	addReport(t, db, "reviewed", "injury", "low", day)
+
+	w := send(h, admin, "PATCH", "/api/reports/1", `{"contact_phone":" 555-0199 ","description":" Corrected text ",
+		"location":{"latitude":32.5,"longitude":13,"source":"manual","address":" New street "}}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, "pending", decode[Summary](t, w.Body.String()).Status)
+	require.Equal(t, 1, count(t, db, `emergency_reports WHERE id = 1 AND contact_phone = '555-0199' AND category = 'injury'
+		AND description = 'Corrected text' AND priority IS NULL AND updated_at > created_at`))
+	require.Equal(t, 1, count(t, db, `report_locations WHERE report_id = 1 AND latitude = 32.5 AND longitude = 13
+		AND source = 'manual' AND address = 'New street'`))
+	require.Equal(t, 1, count(t, db, "report_locations WHERE report_id = 2 AND latitude = 0 AND longitude = 10.5"))
+	require.Equal(t, http.StatusConflict, send(h, admin, "PATCH", "/api/reports/1", `{"priority":"high"}`).Code)
+
+	require.Equal(t, http.StatusOK, send(h, admin, "PATCH", "/api/reports/2", `{"category":"other","priority":"critical"}`).Code)
+	require.Equal(t, 1, count(t, db, `emergency_reports WHERE id = 2 AND category = 'other' AND priority = 'critical'
+		AND status = 'reviewed' AND reviewed_by = 2 AND description = 'Synthetic report'`))
+	require.Zero(t, count(t, db, "status_history"))
+
+	for _, status := range []string{"assigned", "en_route", "arrived"} {
+		id := addReport(t, db, status, "injury", "low", day)
+		require.Equal(t, http.StatusOK, send(h, admin, "PATCH", fmt.Sprintf("/api/reports/%d", id), `{"priority":"high"}`).Code, status)
+	}
+	for _, status := range []string{"completed", "cancelled"} {
+		id := addReport(t, db, status, "injury", "low", day)
+		require.Equal(t, http.StatusConflict, send(h, admin, "PATCH", fmt.Sprintf("/api/reports/%d", id), `{"priority":"high"}`).Code, status)
+	}
+	require.Equal(t, http.StatusNotFound, send(h, admin, "PATCH", "/api/reports/99", `{"category":"other"}`).Code)
+	require.Equal(t, 5, count(t, db, "audit_logs WHERE user_id = 1 AND action = 'report.update' AND entity_type = 'report'"))
+}

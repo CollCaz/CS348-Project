@@ -8,9 +8,9 @@ import {
   getAuditLogs, getCandidates, getCurrentUser, getDashboard, getDonations, getNotifications, getReport,
   getReports, getRoute, getUsers, markNotificationRead, progressAssignment,
   resetUserPassword, reviewReport, setDuty, submitReport, trackReport,
-  updateAmbulanceLocation, updateAmbulance, updateDonation, updateUser,
+  updateAmbulanceLocation, updateAmbulance, updateDonation, updateReport, updateUser,
   type Ambulance, type Assignment, type Category, type Donation, type Priority,
-  type Report, type StaffUser,
+  type Report, type ReportUpdate, type StaffUser,
   type RouteResult,
 } from "./api";
 
@@ -327,12 +327,47 @@ export function OfficerReports({ user }: { user: StaffUser }) {
   return <section><h1 className="page-title">إدارة البلاغات</h1><div className="filter-row"><label>الحالة<select className="form-input" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">الكل</option>{Object.entries(statusLabels).map(([key,label]) => <option value={key} key={key}>{label}</option>)}</select></label><label>النوع<select className="form-input" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}><option value="">الكل</option>{categories.map((value) => <option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label><label>الأولوية<select className="form-input" value={priority} onChange={(e) => { setPriority(e.target.value); setPage(1); }}><option value="">الكل</option>{priorities.map((value) => <option key={value} value={value}>{priorityLabels[value]}</option>)}</select></label></div><Loading active={reports.loading} hasData={reports.data !== null} />{Boolean(reports.error) && <ErrorMessage error={reports.error} onRetry={reports.refresh} />}
     {reports.data?.items.length === 0 && <p>لا توجد بلاغات تطابق التصفية.</p>}
     {reports.data?.items.map((r) => <button key={r.id} className={`list-row flex w-full cursor-pointer flex-wrap items-center gap-3 text-start hover:border-teal-600 ${selected?.id === r.id ? "border-teal-700 bg-teal-50/50" : ""}`} onClick={async () => { try { setSelected(await getReport(r.id)); setError(null); } catch (e) { setError(e); } }}><strong>#{r.id} · {categoryLabels[r.category]}</strong><StatusBadge status={r.status} />{r.priority && <PriorityBadge priority={r.priority} />}</button>)}
-    {Boolean(error) && <ErrorMessage error={error} />}{selected && <ReportReview report={selected} canReview={user.role === "officer"} refresh={refresh} />}
+    {Boolean(error) && <ErrorMessage error={error} />}{selected && <ReportReview report={selected} canEdit={user.role === "admin"} refresh={refresh} />}
     {reports.data && <PageNav data={reports.data} onPage={setPage} />}
   </section>;
 }
 
-function ReportReview({ report, canReview, refresh }: { report: Report; canReview: boolean; refresh: () => Promise<void> }) {
+function EditReport({ report, busy, onSave }: { report: Report; busy: boolean; onSave: (input: ReportUpdate) => void }) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const text = (name: string) => String(form.get(name)).trim();
+    // Send only what changed, so an untouched GPS location keeps its source and accuracy.
+    const input: ReportUpdate = {};
+    if (text("contact_phone") !== report.contact_phone) input.contact_phone = text("contact_phone");
+    if (text("description") !== report.description) input.description = text("description");
+    if (text("category") !== report.category) input.category = text("category") as Category;
+    if (report.priority && text("priority") !== report.priority) input.priority = text("priority") as Priority;
+    if (report.location) {
+      const latitude = Number(text("latitude"));
+      const longitude = Number(text("longitude"));
+      const address = text("address") || null;
+      const moved = latitude !== report.location.latitude || longitude !== report.location.longitude;
+      if (moved) input.location = { latitude, longitude, source: "manual", accuracy: null, address };
+      else if (address !== (report.location.address ?? null)) input.location = { ...report.location, address };
+    }
+    onSave(input);
+  }
+  return <details className="my-4"><summary className="cursor-pointer underline">تعديل بيانات البلاغ</summary><form onSubmit={submit} className="form-grid mt-2">
+    <label>رقم الهاتف<input required minLength={3} maxLength={20} name="contact_phone" defaultValue={report.contact_phone} dir="ltr" className="form-input" /></label>
+    <label>نوع البلاغ<select name="category" defaultValue={report.category} className="form-input">{categories.map((value) => <option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
+    {report.priority && <label>الأولوية<select name="priority" defaultValue={report.priority} className="form-input">{priorities.map((value) => <option key={value} value={value}>{priorityLabels[value]}</option>)}</select></label>}
+    <label>وصف الحالة<textarea required minLength={5} maxLength={2000} name="description" defaultValue={report.description} className="form-input" /></label>
+    {report.location && <>
+      <label>خط العرض<input required type="number" step="any" min={-90} max={90} name="latitude" defaultValue={report.location.latitude} dir="ltr" className="form-input" /></label>
+      <label>خط الطول<input required type="number" step="any" min={-180} max={180} name="longitude" defaultValue={report.location.longitude} dir="ltr" className="form-input" /></label>
+      <label>وصف العنوان (اختياري)<input maxLength={300} name="address" defaultValue={report.location.address ?? ""} className="form-input" /></label>
+    </>}
+    <button className="action" disabled={busy}>{busy ? "جارٍ الحفظ…" : "حفظ التعديلات"}</button>
+  </form></details>;
+}
+
+function ReportReview({ report, canEdit, refresh }: { report: Report; canEdit: boolean; refresh: () => Promise<void> }) {
   const [category, setCategory] = useState(report.category);
   const [priority, setPriority] = useState<Priority>(report.priority ?? "medium");
   const [candidates, setCandidates] = useState<Awaited<ReturnType<typeof getCandidates>> | null>(null);
@@ -387,11 +422,19 @@ function ReportReview({ report, canReview, refresh }: { report: Report; canRevie
       <ReportLocationMap latitude={report.location.latitude} longitude={report.location.longitude} />
     </>}
 
-    {report.status === "pending" && (canReview ? <div className="my-4 flex flex-wrap items-end gap-3">
+    {canEdit && !["completed", "cancelled"].includes(report.status) && <EditReport key={`${report.id}-${report.updated_at}`} report={report} busy={busy} onSave={(input) => {
+      if (Object.keys(input).length === 0) { setMessage("لا توجد تعديلات للحفظ."); return; }
+      void act(async () => {
+        await updateReport(report.id, input);
+        setCandidates(null); // The ranking depends on the location.
+      }, "تم حفظ تعديلات البلاغ.");
+    }} />}
+
+    {report.status === "pending" && <div className="my-4 flex flex-wrap items-end gap-3">
       <label>نوع البلاغ<select className="form-input" value={category} onChange={(event) => setCategory(event.target.value as Category)}>{categories.map((value) => <option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
       <label>الأولوية<select className="form-input" value={priority} onChange={(event) => setPriority(event.target.value as Priority)}>{priorities.map((value) => <option key={value} value={value}>{priorityLabels[value]}</option>)}</select></label>
       <button type="button" className="action" disabled={busy} onClick={() => act(() => reviewReport(report.id, category, priority), "تم حفظ التقييم.")}>{busy ? "جارٍ الحفظ…" : "حفظ التقييم"}</button>
-    </div> : <Notice>تقييم البلاغات وتحديد الأولوية متاح للموظف (Officer) فقط.</Notice>)}
+    </div>}
 
     {report.status === "reviewed" && <button type="button" className="action my-3" disabled={busy} onClick={loadCandidates}>{busy ? "جارٍ تحميل المركبات…" : "عرض المركبات المتاحة"}</button>}
     {candidates && <section aria-label="المركبات المتاحة" className="my-3">

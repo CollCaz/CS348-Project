@@ -21,6 +21,7 @@ func newMux(h Handler) *http.ServeMux {
 	mux.HandleFunc("GET /api/tracking/{reference}", h.Track)
 	mux.HandleFunc("GET /api/reports", h.List)
 	mux.HandleFunc("GET /api/reports/{id}", h.Get)
+	mux.HandleFunc("PATCH /api/reports/{id}", h.Update)
 	mux.HandleFunc("POST /api/reports/{id}/review", h.Review)
 	mux.HandleFunc("POST /api/reports/{id}/cancel", h.Cancel)
 	return mux
@@ -167,7 +168,8 @@ func TestStaffRoutesCheckRoles(t *testing.T) {
 	}{
 		{"GET", "/api/reports", []string{"paramedic", "other"}},
 		{"GET", "/api/reports/1", []string{"other"}},
-		{"POST", "/api/reports/1/review", []string{"admin", "paramedic"}},
+		{"PATCH", "/api/reports/1", []string{"officer", "paramedic", "other"}},
+		{"POST", "/api/reports/1/review", []string{"paramedic"}},
 		{"POST", "/api/reports/1/cancel", []string{"paramedic"}},
 	} {
 		body := `{"category":"injury","priority":"high"}`
@@ -211,4 +213,16 @@ func TestSubmitNamesInvalidFields(t *testing.T) {
 	require.JSONEq(t, `{"error":{"code":"validation_error","message":"Invalid input","fields":{
 		"contact_phone":"Use 3 to 20 characters with digits and ordinary phone separators",
 		"location.latitude":"Use a number from -90 to 90"}}}`, w.Body.String())
+}
+
+func TestUpdateRejectsInvalidInput(t *testing.T) {
+	admin := auth.User{ID: 1, Role: "admin"}
+	require.Equal(t, http.StatusBadRequest, send(Handler{}, admin, "PATCH", "/api/reports/0", `{"category":"injury"}`).Code)
+	for _, body := range []string{
+		"", "{}", "[]", `{"category":null}`, `{"category":"fire"}`, `{"priority":"urgent"}`, `{"priority":""}`,
+		`{"contact_phone":"abcd"}`, `{"description":"  four "}`, `{"status":"completed"}`, `{"reviewed_by":1}`,
+		`{"location":{}}`, `{"location":{"latitude":91,"longitude":0,"source":"manual"}}`,
+	} {
+		require.Equal(t, http.StatusBadRequest, send(Handler{}, admin, "PATCH", "/api/reports/1", body).Code, body)
+	}
 }

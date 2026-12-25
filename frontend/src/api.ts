@@ -190,6 +190,10 @@ export type AuditEvent = { id: number; user_id: number; action: string; entity_t
 
 export function getReports(query = "") { return request<Page<Report>>(`/api/reports${query}`); }
 export function getReport(id: number) { return request<Report>(`/api/reports/${id}`); }
+export type ReportUpdate = Partial<{ contact_phone: string; category: Category; description: string; priority: Priority; location: Location }>;
+export function updateReport(id: number, input: ReportUpdate) {
+  return request<Report>(`/api/reports/${id}`, json("PATCH", input));
+}
 export function reviewReport(id: number, category: Category, priority: Priority) {
   return request<Report>(`/api/reports/${id}/review`, json("POST", { category, priority }));
 }

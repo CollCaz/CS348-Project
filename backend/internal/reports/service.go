@@ -40,12 +40,37 @@ func (in *SubmitInput) normalize() httpx.FieldErrors {
 	in.Category = strings.TrimSpace(in.Category)
 	in.Description = strings.TrimSpace(in.Description)
 	var fields httpx.FieldErrors
-	fields.Check(textBetween(in.ContactPhone, 3, 20) && phonePattern.MatchString(in.ContactPhone) &&
-		strings.ContainsAny(in.ContactPhone, "0123456789"), "contact_phone", "Use 3 to 20 characters with digits and ordinary phone separators")
+	fields.Check(validPhone(in.ContactPhone), "contact_phone", "Use 3 to 20 characters with digits and ordinary phone separators")
 	fields.Check(slices.Contains(categories, in.Category), "category", "Choose a listed category")
 	fields.Check(textBetween(in.Description, 5, 2000), "description", "Use 5 to 2000 characters")
 	in.Location.normalize(&fields)
 	return fields
+}
+
+// normalize trims the provided text fields and returns the invalid ones.
+func (in *UpdateInput) normalize() httpx.FieldErrors {
+	var fields httpx.FieldErrors
+	if *in == (UpdateInput{}) {
+		fields.Check(false, "body", "Provide at least one field")
+		return fields
+	}
+	for _, field := range []*string{in.ContactPhone, in.Category, in.Description, in.Priority} {
+		if field != nil {
+			*field = strings.TrimSpace(*field)
+		}
+	}
+	fields.Check(in.ContactPhone == nil || validPhone(*in.ContactPhone), "contact_phone", "Use 3 to 20 characters with digits and ordinary phone separators")
+	fields.Check(in.Category == nil || slices.Contains(categories, *in.Category), "category", "Choose a listed category")
+	fields.Check(in.Description == nil || textBetween(*in.Description, 5, 2000), "description", "Use 5 to 2000 characters")
+	fields.Check(in.Priority == nil || slices.Contains(priorities, *in.Priority), "priority", "Choose a listed priority")
+	if in.Location != nil {
+		in.Location.normalize(&fields)
+	}
+	return fields
+}
+
+func validPhone(s string) bool {
+	return textBetween(s, 3, 20) && phonePattern.MatchString(s) && strings.ContainsAny(s, "0123456789")
 }
 
 func (l *Location) normalize(fields *httpx.FieldErrors) {
@@ -120,7 +145,7 @@ func submit(ctx context.Context, db *sqlx.DB, in SubmitInput) (Receipt, error) {
 	return receipt, nil
 }
 
-func review(ctx context.Context, db *sqlx.DB, officerID, id int64, in ReviewInput) (Summary, error) {
+func review(ctx context.Context, db *sqlx.DB, reviewerID, id int64, in ReviewInput) (Summary, error) {
 	var fields httpx.FieldErrors
 	fields.Check(slices.Contains(categories, in.Category), "category", "Choose a listed category")
 	fields.Check(slices.Contains(priorities, in.Priority), "priority", "Choose a listed priority")
@@ -140,14 +165,49 @@ func review(ctx context.Context, db *sqlx.DB, officerID, id int64, in ReviewInpu
 	if current.Status != "pending" {
 		return Summary{}, ErrConflict
 	}
-	updated, err := saveReview(ctx, tx, officerID, id, in)
+	updated, err := saveReview(ctx, tx, reviewerID, id, in)
 	if err != nil {
 		return Summary{}, err
 	}
-	if err := AppendHistory(ctx, tx, id, updated.Status, &officerID); err != nil {
+	if err := AppendHistory(ctx, tx, id, updated.Status, &reviewerID); err != nil {
 		return Summary{}, err
 	}
-	if err := audit.Append(ctx, tx, officerID, "report.review", "report", id); err != nil {
+	if err := audit.Append(ctx, tx, reviewerID, "report.review", "report", id); err != nil {
+		return Summary{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Summary{}, err
+	}
+	return updated, nil
+}
+
+// update corrects report details without changing the status or the recorded reviewer.
+func update(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateInput) (Summary, error) {
+	if fields := in.normalize(); len(fields) > 0 {
+		return Summary{}, httpx.InvalidFields(errInvalidInput, fields)
+	}
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		return Summary{}, err
+	}
+	defer tx.Rollback()
+
+	current, err := LockReport(ctx, tx, id)
+	if err != nil {
+		return Summary{}, err
+	}
+	if current.Status == "completed" || current.Status == "cancelled" {
+		return Summary{}, ErrConflict
+	}
+	// Review sets the first priority.
+	if current.Status == "pending" && in.Priority != nil {
+		return Summary{}, ErrConflict
+	}
+	updated, err := saveUpdate(ctx, tx, id, in)
+	if err != nil {
+		return Summary{}, err
+	}
+	if err := audit.Append(ctx, tx, actorID, "report.update", "report", id); err != nil {
 		return Summary{}, err
 	}
 	if err := tx.Commit(); err != nil {

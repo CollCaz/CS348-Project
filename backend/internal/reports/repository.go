@@ -134,12 +134,30 @@ func LockReport(ctx context.Context, tx *sqlx.Tx, id int64) (Summary, error) {
 	return s, err
 }
 
-func saveReview(ctx context.Context, tx *sqlx.Tx, officerID, id int64, in ReviewInput) (Summary, error) {
+func saveReview(ctx context.Context, tx *sqlx.Tx, reviewerID, id int64, in ReviewInput) (Summary, error) {
 	var s Summary
 	err := tx.GetContext(ctx, &s, `UPDATE emergency_reports
 		SET status = 'reviewed', category = $2, priority = $3, reviewed_by = $4,
 			reviewed_at = statement_timestamp(), updated_at = statement_timestamp()
-		WHERE id = $1 RETURNING `+summaryColumns, id, in.Category, in.Priority, officerID)
+		WHERE id = $1 RETURNING `+summaryColumns, id, in.Category, in.Priority, reviewerID)
+	s.toUTC()
+	return s, err
+}
+
+func saveUpdate(ctx context.Context, tx *sqlx.Tx, id int64, in UpdateInput) (Summary, error) {
+	if l := in.Location; l != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE report_locations
+			SET latitude = $2, longitude = $3, source = $4, accuracy = $5, address = $6
+			WHERE report_id = $1`, id, l.Latitude, l.Longitude, l.Source, l.Accuracy, l.Address); err != nil {
+			return Summary{}, err
+		}
+	}
+	var s Summary
+	err := tx.GetContext(ctx, &s, `UPDATE emergency_reports
+		SET contact_phone = COALESCE($2, contact_phone), category = COALESCE($3, category),
+			description = COALESCE($4, description), priority = COALESCE($5, priority),
+			updated_at = statement_timestamp()
+		WHERE id = $1 RETURNING `+summaryColumns, id, in.ContactPhone, in.Category, in.Description, in.Priority)
 	s.toUTC()
 	return s, err
 }

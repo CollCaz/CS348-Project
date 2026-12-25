@@ -84,7 +84,7 @@ func (h Handler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h Handler) Review(w http.ResponseWriter, r *http.Request) {
-	user, ok := requireRole(w, r, "officer")
+	user, ok := requireRole(w, r, "admin", "officer")
 	if !ok {
 		return
 	}
@@ -99,6 +99,29 @@ func (h Handler) Review(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	summary, err := review(r.Context(), h.DB, user.ID, id, in)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, summary)
+}
+
+func (h Handler) Update(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireRole(w, r, "admin")
+	if !ok {
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var in UpdateInput
+	if err := httpx.ReadJSON(w, r, &in); err != nil {
+		writeError(w, errInvalidInput)
+		return
+	}
+	summary, err := update(r.Context(), h.DB, user.ID, id, in)
 	if err != nil {
 		writeError(w, err)
 		return

@@ -98,7 +98,8 @@ type RouteResult = {
 | --- | --- | --- | --- | --- |
 | GET /api/reports | A/O | Optional status, category, priority, page, limit | Page<ReportSummary> | Implemented |
 | GET /api/reports/{id} | A/O/P own active assignment | Positive ID | Report detail | Implemented |
-| POST /api/reports/{id}/review | O | {category,priority} | ReportSummary | Implemented |
+| PATCH /api/reports/{id} | A | Optional contact_phone,category,description,priority,location | ReportSummary | Implemented |
+| POST /api/reports/{id}/review | A/O | {category,priority} | ReportSummary | Implemented |
 | POST /api/reports/{id}/cancel | A/O | Empty JSON object | ReportSummary | Implemented |
 | GET /api/reports/{id}/candidates | A/O | Reviewed report ID | {ranking_method,candidates:Candidate[]} | Implemented |
 | POST /api/reports/{id}/assignments | A/O | {ambulance_id} | 201 Assignment | Implemented |
@@ -107,7 +108,7 @@ type RouteResult = {
 | POST /api/assignments/{id}/cancel | A/O | Positive ID | Updated assignment | Implemented |
 | POST /api/assignments/{id}/progress | P own active | {status:"en_route" or "arrived" or "completed"} | Updated assignment | Implemented |
 
-Report statuses are pending, reviewed, assigned, en_route, arrived, completed, cancelled. Priorities are low, medium, high, critical. Only pending reports can be reviewed. Pending, reviewed and assigned reports can be cancelled through the report route. Cancelling an assigned report also ends its active assignment. Assignment cancellation is allowed before arrival. Progress accepts the next state only.
+Report statuses are pending, reviewed, assigned, en_route, arrived, completed, cancelled. Priorities are low, medium, high, critical. Only pending reports can be reviewed. Admins can edit report details until the report is completed or cancelled; later edits return 409. Editing keeps the status and reviewer. Omitted or null fields stay unchanged, and location is replaced as a whole. Priority cannot be edited before review. Pending, reviewed and assigned reports can be cancelled through the report route. Cancelling an assigned report also ends its active assignment. Assignment cancellation is allowed before arrival. Progress accepts the next state only.
 
 Report detail adds contact_phone, description, assessment, location, ordered history, and nullable active_assignment. Paramedics can see detail only during their own active assignment. Historical assignment access does not grant report detail access. Pending lists sort oldest first, reviewed lists by priority then oldest, other or mixed lists newest first. Ties sort by ID. Route geometry uses GeoJSON [longitude, latitude]. If routing is unavailable, preserve known endpoints, set available false, and include a reason. Candidate ranking uses travel_time or distance. If the full routing batch fails, use distance for all candidates and null durations.
 

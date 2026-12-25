@@ -84,6 +84,15 @@ type ReviewInput struct {
 	Priority string `json:"priority"`
 }
 
+// UpdateInput keeps the stored value of omitted fields. A location is replaced as a whole.
+type UpdateInput struct {
+	ContactPhone *string   `json:"contact_phone"`
+	Category     *string   `json:"category"`
+	Description  *string   `json:"description"`
+	Priority     *string   `json:"priority"`
+	Location     *Location `json:"location"`
+}
+
 func (s *Summary) toUTC() {
 	s.CreatedAt, s.UpdatedAt = s.CreatedAt.UTC(), s.UpdatedAt.UTC()
 }
