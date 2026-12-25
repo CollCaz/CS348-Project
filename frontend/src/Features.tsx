@@ -408,6 +408,37 @@ function ReportReview({ report, canEdit, refresh }: { report: Report; canEdit: b
     }
   }
 
+  async function assign(ambulanceId: number) {
+    setBusy(true);
+    setMessage("");
+    try {
+      await assignAmbulance(report.id, ambulanceId);
+      setCandidates(null);
+      await refresh();
+      setMessage("تم إسناد المركبة.");
+    } catch (reason) {
+      if (reason instanceof ApiRequestError && reason.status === 409) await reloadAfterConflict();
+      else setMessage(reason instanceof Error ? reason.message : "تعذّر إسناد المركبة.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // The vehicle or the report changed after the list was loaded, so the old list must not stay on screen.
+  async function reloadAfterConflict() {
+    const conflict = "تعذّر الإسناد لأن حالة المركبة أو البلاغ تغيّرت.";
+    setCandidates(null);
+    try {
+      await refresh();
+      setCandidates(await getCandidates(report.id));
+      setMessage(`${conflict} تم تحديث القائمة، اختر مركبة من جديد.`);
+    } catch (reason) {
+      // A second conflict means the report itself can no longer be assigned.
+      const closed = reason instanceof ApiRequestError && reason.status === 409;
+      setMessage(closed ? `${conflict} لم يعد البلاغ متاحًا للإسناد.` : `${conflict} تعذّر تحديث القائمة، أعد المحاولة.`);
+    }
+  }
+
   return <article className="card my-6">
     <div className="mb-3 flex flex-wrap items-center gap-3">
       <h2 className="page-title mb-0">تفاصيل البلاغ #{report.id}</h2>
@@ -441,13 +472,10 @@ function ReportReview({ report, canEdit, refresh }: { report: Report; canEdit: b
       <p>طريقة الترتيب: {candidates.ranking_method === "distance" ? "المسافة" : "زمن الطريق"}</p>
       {candidates.candidates.length === 0
         ? <p>لا توجد مركبات متاحة للإسناد حاليًا.</p>
-        : candidates.candidates.map((candidate) => <article className="list-row" key={candidate.ambulance_id}>
-          <p className="font-semibold">{candidate.unit_number} — {candidate.responder_name}</p>
+        : candidates.candidates.map((candidate, index) => <article className="list-row" key={candidate.ambulance_id}>
+          <p className="font-semibold">{candidate.unit_number} — {candidate.responder_name}{index === 0 && <span className="badge ms-2 bg-emerald-100 text-emerald-900">موصى بها</span>}</p>
           <p>{(candidate.distance_meters / 1000).toFixed(1)} كم{candidate.estimated_duration_seconds !== null && ` · نحو ${Math.round(candidate.estimated_duration_seconds / 60)} دقيقة`}</p>
-          <button type="button" className="underline" disabled={busy} onClick={() => act(async () => {
-            await assignAmbulance(report.id, candidate.ambulance_id);
-            setCandidates(null);
-          }, "تم إسناد المركبة.")}>{busy ? "جارٍ الإسناد…" : "إسناد المركبة"}</button>
+          <button type="button" className="underline" disabled={busy} onClick={() => assign(candidate.ambulance_id)}>{busy ? "جارٍ الإسناد…" : "إسناد المركبة"}</button>
         </article>)}
     </section>}
 
