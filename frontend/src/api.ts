@@ -24,14 +24,20 @@ type ErrorResponse = {
 };
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-      ...init?.headers,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+        ...init?.headers,
+      },
+    });
+  } catch (reason) {
+    if (reason instanceof Error && reason.name === "AbortError") throw reason;
+    throw new ApiRequestError("تعذّر الاتصال بالخادم. تحقق من الاتصال ثم أعد المحاولة.", 0, "network_error");
+  }
 
   if (!response.ok) {
     let error: ErrorResponse = {};

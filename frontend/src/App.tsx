@@ -99,8 +99,10 @@ function StaffNavigation({ user }: { user: StaffUser }) {
 
 function ServiceDirectory() {
   const [health, setHealth] = useState<"loading" | "ok" | "unavailable">("loading");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    setHealth("loading");
     const controller = new AbortController();
     getHealth(controller.signal)
       .then(() => setHealth("ok"))
@@ -108,7 +110,7 @@ function ServiceDirectory() {
         if (!controller.signal.aborted) setHealth("unavailable");
       });
     return () => controller.abort();
-  }, []);
+  }, [retry]);
 
   return (
     <>
@@ -121,6 +123,7 @@ function ServiceDirectory() {
         {health === "ok" && "النظام متصل."}
         {health === "unavailable" && "تعذّر الاتصال بالنظام. حاول تحديث الصفحة لاحقًا."}
       </p>
+      {health === "unavailable" && <button type="button" className="mt-2 rounded border border-slate-400 px-3 py-2 font-semibold underline" onClick={() => setRetry((value) => value + 1)}>إعادة المحاولة</button>}
       <div className="-mx-2 mt-6 divide-y divide-slate-200 border-y border-slate-200">
         {sections.map(({ id, title, description }) => (
           <section

@@ -18,6 +18,15 @@ body {
   border-radius: 0.5rem;
 }
 
+.incident-marker {
+  width: 20px !important;
+  height: 20px !important;
+  border: 3px solid white !important;
+  border-radius: 9999px;
+  background: #b91c1c !important;
+  box-shadow: 0 1px 5px rgb(15 23 42 / 55%);
+}
+
 nav a:hover,
 nav a[aria-current] {
   color: var(--color-teal-800);
