@@ -153,6 +153,7 @@ export function cancelAssignment(id: number) { return request<Assignment>(`/api/
 export type RouteResult = {
   available: boolean;
   origin: { latitude: number; longitude: number };
+  origin_updated_at: string;
   destination: { latitude: number; longitude: number };
   geometry: { type: "LineString"; coordinates: [number, number][] } | null;
   distance_meters: number | null;
