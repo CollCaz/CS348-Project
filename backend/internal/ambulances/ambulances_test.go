@@ -14,14 +14,14 @@ import (
 
 func TestCreateInputNormalize(t *testing.T) {
 	in := CreateInput{UnitNumber: " 001 ", PlateNumber: " PLATE-1 "}
-	require.True(t, in.normalize())
+	require.Empty(t, in.normalize())
 	require.Equal(t, "001", in.UnitNumber)
 	require.Equal(t, "PLATE-1", in.PlateNumber)
 	require.Equal(t, "operational", *in.OperationalStatus)
 
 	status := " out_of_service "
 	in = CreateInput{UnitNumber: "002", PlateNumber: "PLATE-2", OperationalStatus: &status}
-	require.True(t, in.normalize())
+	require.Empty(t, in.normalize())
 	require.Equal(t, "out_of_service", *in.OperationalStatus)
 
 	for name, change := range map[string]func(*CreateInput){
@@ -34,16 +34,16 @@ func TestCreateInputNormalize(t *testing.T) {
 	} {
 		bad := CreateInput{UnitNumber: "001", PlateNumber: "PLATE-1"}
 		change(&bad)
-		require.False(t, bad.normalize(), name)
+		require.NotEmpty(t, bad.normalize(), name)
 	}
 	unicode := CreateInput{UnitNumber: strings.Repeat("é", 30), PlateNumber: "PLATE-3"}
-	require.True(t, unicode.normalize())
+	require.Empty(t, unicode.normalize())
 }
 
 func TestUpdateInputNormalize(t *testing.T) {
 	unit, status := " 0004 ", "out_of_service"
 	in := UpdateInput{UnitNumber: &unit, OperationalStatus: &status}
-	require.True(t, in.normalize())
+	require.Empty(t, in.normalize())
 	require.Equal(t, "0004", *in.UnitNumber)
 	require.Equal(t, "out_of_service", *in.OperationalStatus)
 
@@ -53,7 +53,7 @@ func TestUpdateInputNormalize(t *testing.T) {
 		"long plate":     {PlateNumber: ptr(strings.Repeat("p", 31))},
 		"invalid status": {OperationalStatus: ptr("maintenance")},
 	} {
-		require.False(t, input.normalize(), name)
+		require.NotEmpty(t, input.normalize(), name)
 	}
 }
 
@@ -67,7 +67,7 @@ func TestLocationInputNormalize(t *testing.T) {
 		{90, 180},
 	} {
 		in := LocationInput{Latitude: ptr(tc.latitude), Longitude: ptr(tc.longitude)}
-		require.True(t, in.normalize())
+		require.Empty(t, in.normalize())
 	}
 	for name, in := range map[string]LocationInput{
 		"missing latitude":      {Longitude: ptr(0.0)},
@@ -79,7 +79,7 @@ func TestLocationInputNormalize(t *testing.T) {
 		"NaN":                   {Latitude: ptr(math.NaN()), Longitude: ptr(0.0)},
 		"infinite":              {Latitude: ptr(0.0), Longitude: ptr(math.Inf(1))},
 	} {
-		require.False(t, in.normalize(), name)
+		require.NotEmpty(t, in.normalize(), name)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestReadInputsRejectNullUnknownAndWrongTypes(t *testing.T) {
 	}
 	var location LocationInput
 	require.NoError(t, readBody(`{"latitude":null,"longitude":0}`, &location))
-	require.False(t, location.normalize())
+	require.NotEmpty(t, location.normalize())
 	require.Error(t, readBody(`{"latitude":0,"longitude":0,"extra":true}`, &location))
 }
 

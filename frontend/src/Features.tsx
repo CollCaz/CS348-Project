@@ -59,7 +59,7 @@ function Notice({ children }: { children: string }) {
 }
 
 function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  return <div role="alert" className="my-3 text-red-800"><p>{error instanceof Error ? error.message : "تعذّر إكمال الطلب."}</p>{error instanceof ApiRequestError && error.fields && <ul className="list-disc pe-6">{Object.entries(error.fields).map(([field, message]) => <li key={field}>{field}: {message}</li>)}</ul>}{error instanceof ApiRequestError && error.status === 401 && <Link className="font-semibold underline" to="/staff/login">انتهت الجلسة أو يلزم تسجيل الدخول</Link>}{onRetry && <button type="button" className="mt-2 rounded border border-red-800 px-3 py-1 font-semibold underline" onClick={onRetry}>إعادة المحاولة</button>}</div>;
+  return <div role="alert" className="my-3 text-red-800"><p>{error instanceof Error ? error.message : "تعذّر إكمال الطلب."}</p>{error instanceof ApiRequestError && error.status === 401 && <Link className="font-semibold underline" to="/staff/login">انتهت الجلسة أو يلزم تسجيل الدخول</Link>}{onRetry && <button type="button" className="mt-2 rounded border border-red-800 px-3 py-1 font-semibold underline" onClick={onRetry}>إعادة المحاولة</button>}</div>;
 }
 
 function PageNav({ data, onPage }: { data: { page: number; limit: number; total: number }; onPage: (page: number) => void }) {
@@ -536,7 +536,7 @@ function AssignmentRow({ assignment, progress }: { assignment: Assignment; progr
       <h3 className="font-semibold">{route.available ? "المسار متاح" : "المسار غير متاح"}</h3>
       {route.distance_meters !== null && <p>المسافة التقريبية: {(route.distance_meters / 1000).toFixed(1)} كم</p>}
       {route.estimated_duration_seconds !== null && <p>الوقت التقريبي: {Math.round(route.estimated_duration_seconds / 60)} دقيقة</p>}
-      {route.reason && <p>{route.reason}</p>}
+      {!route.available && <p>تعذّر حساب المسار حاليًا. استخدم الموقعين الموضحين على الخريطة.</p>}
       <AssignmentRouteMap route={route} />
       <p>موقع الانطلاق: {route.origin.latitude}, {route.origin.longitude}</p>
       <p>موقع البلاغ: {route.destination.latitude}, {route.destination.longitude}</p>
@@ -643,6 +643,11 @@ const fleetLabels: Record<string, string> = {
   available: "متاحة للإسناد", active_assignments: "مهام نشطة",
 };
 
+const availabilityReasons: Record<string, string> = {
+  out_of_service: "خارج الخدمة", unallocated: "غير مخصصة لمسعف", inactive: "حساب المسعف معطل",
+  off_duty: "المسعف خارج المناوبة", missing_location: "لا يوجد موقع مسجل", busy: "في مهمة",
+};
+
 function allocationLabel(vehicle: Ambulance) {
   if (vehicle.responder_id !== null) return `(مخصصة لـ ${vehicle.responder_name})`;
   return vehicle.operational_status === "operational" ? "(غير مخصصة)" : "(غير مخصصة، خارج الخدمة)";
@@ -728,7 +733,7 @@ function FleetManagement() {
     catch (error) { setMessage(error instanceof Error ? error.message : "تعذّر تحديث المركبة."); }
   }
   return <section><h2 className="page-title">إدارة الأسطول</h2>{message && <Notice>{message}</Notice>}<Loading active={ambulances.loading} hasData={ambulances.data !== null} />{Boolean(ambulances.error) && <ErrorMessage error={ambulances.error} onRetry={ambulances.refresh} />}<CreateAmbulance onCreated={() => ambulances.refresh()} />
-    {ambulances.data?.items.length === 0 && <p>لا توجد مركبات مسجلة.</p>}{ambulances.data?.items.map((vehicle) => <article className="list-row" key={vehicle.id}><h3 className="font-bold">{vehicle.unit_number} · {vehicle.plate_number}</h3><p>الحالة التشغيلية: {vehicle.operational_status === "operational" ? "صالحة للعمل" : "خارج الخدمة"} · {vehicle.available ? "متاحة" : vehicle.reason ?? "غير متاحة"}</p><p>المسعف: {vehicle.responder_name ?? "غير مخصص"}</p>{vehicle.latitude !== null && vehicle.longitude !== null && <p>آخر موقع مسجل: {vehicle.latitude}, {vehicle.longitude}{vehicle.location_updated_at && <> · <time dateTime={vehicle.location_updated_at}>{new Date(vehicle.location_updated_at).toLocaleString("ar-LY")}</time></>}</p>}<label>الحالة<select className="form-input ms-2" value={vehicle.operational_status} onChange={(event) => status(vehicle, event.target.value as Ambulance["operational_status"])}><option value="operational">صالحة للعمل</option><option value="out_of_service">خارج الخدمة</option></select></label><EditAmbulance vehicle={vehicle} onSaved={() => ambulances.refresh()} /><LocationUpdate ambulance={vehicle} onUpdated={() => ambulances.refresh()} /></article>)}{ambulances.data && <PageNav data={ambulances.data} onPage={setPage} />}
+    {ambulances.data?.items.length === 0 && <p>لا توجد مركبات مسجلة.</p>}{ambulances.data?.items.map((vehicle) => <article className="list-row" key={vehicle.id}><h3 className="font-bold">{vehicle.unit_number} · {vehicle.plate_number}</h3><p>الحالة التشغيلية: {vehicle.operational_status === "operational" ? "صالحة للعمل" : "خارج الخدمة"} · {vehicle.available ? "متاحة" : availabilityReasons[vehicle.reason ?? ""] ?? "غير متاحة"}</p><p>المسعف: {vehicle.responder_name ?? "غير مخصص"}</p>{vehicle.latitude !== null && vehicle.longitude !== null && <p>آخر موقع مسجل: {vehicle.latitude}, {vehicle.longitude}{vehicle.location_updated_at && <> · <time dateTime={vehicle.location_updated_at}>{new Date(vehicle.location_updated_at).toLocaleString("ar-LY")}</time></>}</p>}<label>الحالة<select className="form-input ms-2" value={vehicle.operational_status} onChange={(event) => status(vehicle, event.target.value as Ambulance["operational_status"])}><option value="operational">صالحة للعمل</option><option value="out_of_service">خارج الخدمة</option></select></label><EditAmbulance vehicle={vehicle} onSaved={() => ambulances.refresh()} /><LocationUpdate ambulance={vehicle} onUpdated={() => ambulances.refresh()} /></article>)}{ambulances.data && <PageNav data={ambulances.data} onPage={setPage} />}
   </section>;
 }
 

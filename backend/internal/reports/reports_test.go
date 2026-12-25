@@ -62,7 +62,7 @@ func TestSubmitInputAccepts(t *testing.T) {
 	} {
 		in := validInput()
 		change(&in)
-		require.True(t, in.normalize(), name)
+		require.Empty(t, in.normalize(), name)
 	}
 }
 
@@ -99,7 +99,7 @@ func TestSubmitInputRejects(t *testing.T) {
 	} {
 		in := validInput()
 		change(&in)
-		require.False(t, in.normalize(), name)
+		require.NotEmpty(t, in.normalize(), name)
 	}
 }
 
@@ -202,4 +202,13 @@ func TestStaffRoutesRejectInvalidInput(t *testing.T) {
 	} {
 		require.Equal(t, http.StatusBadRequest, send(Handler{}, officer, "POST", "/api/reports/1/review", body).Code, body)
 	}
+}
+
+func TestSubmitNamesInvalidFields(t *testing.T) {
+	w := send(Handler{}, auth.User{}, "POST", "/api/reports",
+		`{"contact_phone":"abcd","category":"injury","description":"Synthetic","location":{"latitude":91,"longitude":0,"source":"manual"}}`)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.JSONEq(t, `{"error":{"code":"validation_error","message":"Invalid input","fields":{
+		"contact_phone":"Use 3 to 20 characters with digits and ordinary phone separators",
+		"location.latitude":"Use a number from -90 to 90"}}}`, w.Body.String())
 }

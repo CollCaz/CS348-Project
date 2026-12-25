@@ -25,6 +25,54 @@ type ErrorResponse = {
 
 export const sessionExpiredEvent = "session-expired";
 
+const errorMessages: Record<string, string> = {
+  validation_error: "تحقق من البيانات المدخلة.",
+  unauthenticated: "يلزم تسجيل الدخول.",
+  invalid_credentials: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+  forbidden: "لا تملك صلاحية تنفيذ هذا الإجراء.",
+  invalid_origin: "رُفض الطلب لأن عنوان الموقع لا يطابق إعدادات الخادم.",
+  not_found: "العنصر المطلوب غير موجود.",
+  conflict: "يتعارض الطلب مع الحالة الحالية أو مع بيانات مسجلة. حدّث الصفحة وتحقق ثم أعد المحاولة.",
+  rate_limited: "عدد الطلبات كبير. انتظر دقيقة ثم أعد المحاولة.",
+  internal_error: "حدث خطأ في الخادم. حاول مرة أخرى لاحقًا.",
+  service_unavailable: "الخدمة غير متاحة حاليًا. حاول مرة أخرى لاحقًا.",
+};
+
+const phoneMessage = "رقم الهاتف: من 3 إلى 20 خانة، أرقام مع + أو مسافات أو شرطات فقط.";
+const passwordMessage = "من 8 إلى 128 حرفًا، ولا يمكن أن تكون مسافات فقط.";
+const fieldMessages: Record<string, string> = {
+  contact_phone: phoneMessage,
+  phone: phoneMessage,
+  category: "النوع: اختر قيمة من القائمة.",
+  priority: "الأولوية: اختر قيمة من القائمة.",
+  role: "الدور: اختر قيمة من القائمة.",
+  status: "الحالة: اختر قيمة من القائمة.",
+  operational_status: "الحالة التشغيلية: اختر قيمة من القائمة.",
+  blood_group: "الفصيلة: اختر قيمة من القائمة.",
+  ambulance_id: "المركبة: اختر قيمة من القائمة.",
+  description: "الوصف: من 5 إلى 2000 حرف.",
+  hospital: "المستشفى: من 1 إلى 150 حرفًا.",
+  name: "الاسم: من 2 إلى 100 حرف.",
+  email: "البريد الإلكتروني: أدخل عنوانًا صحيحًا.",
+  unit_number: "رقم الوحدة: من 1 إلى 30 خانة.",
+  plate_number: "رقم اللوحة: من 1 إلى 30 خانة.",
+  latitude: "خط العرض: رقم من -90 إلى 90.",
+  longitude: "خط الطول: رقم من -180 إلى 180.",
+  "location.latitude": "خط العرض: رقم من -90 إلى 90.",
+  "location.longitude": "خط الطول: رقم من -180 إلى 180.",
+  "location.address": "العنوان: 300 حرف كحد أقصى.",
+  password: `كلمة المرور: ${passwordMessage}`,
+  new_password: `كلمة المرور الجديدة: ${passwordMessage}`,
+  current_password: "كلمة المرور الحالية غير صحيحة.",
+};
+
+// The API sends English codes and field names. Unknown fields keep the general message.
+function arabicMessage(code: unknown, fields?: Record<string, string>) {
+  const details = Object.keys(fields ?? {}).flatMap((field) => fieldMessages[field] ?? []);
+  const general = (typeof code === "string" && errorMessages[code]) || "تعذّر إكمال الطلب. حاول مرة أخرى.";
+  return [general, ...details].join(" ");
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -58,9 +106,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
         : undefined;
 
     throw new ApiRequestError(
-      typeof error.error?.message === "string"
-        ? error.error.message
-        : "تعذّر إكمال الطلب. حاول مرة أخرى.",
+      arabicMessage(error.error?.code, fields),
       response.status,
       typeof error.error?.code === "string" ? error.error.code : "request_failed",
       fields,

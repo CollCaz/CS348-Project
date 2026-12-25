@@ -151,8 +151,15 @@ func (h Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		CurrentPassword string `json:"current_password"`
 		NewPassword     string `json:"new_password"`
 	}
-	if err := httpx.ReadJSON(w, r, &input); err != nil || input.CurrentPassword == "" || !validPassword(input.NewPassword) {
+	if err := httpx.ReadJSON(w, r, &input); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "Invalid input", nil)
+		return
+	}
+	var fields httpx.FieldErrors
+	fields.Check(input.CurrentPassword != "", "current_password", "Required")
+	fields.Check(validPassword(input.NewPassword), "new_password", "Use 8 to 128 characters that are not all spaces")
+	if len(fields) > 0 {
+		httpx.WriteInvalid(w, fields)
 		return
 	}
 

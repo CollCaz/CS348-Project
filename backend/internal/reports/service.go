@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/CollCaz/CS348-Project/internal/audit"
+	"github.com/CollCaz/CS348-Project/internal/httpx"
 	"github.com/CollCaz/CS348-Project/internal/notifications"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
@@ -33,19 +34,21 @@ var (
 	referencePattern = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 )
 
-// normalize trims the text fields and reports whether the input is valid.
-func (in *SubmitInput) normalize() bool {
+// normalize trims the text fields and returns the invalid ones.
+func (in *SubmitInput) normalize() httpx.FieldErrors {
 	in.ContactPhone = strings.TrimSpace(in.ContactPhone)
 	in.Category = strings.TrimSpace(in.Category)
 	in.Description = strings.TrimSpace(in.Description)
-	return textBetween(in.ContactPhone, 3, 20) && phonePattern.MatchString(in.ContactPhone) &&
-		strings.ContainsAny(in.ContactPhone, "0123456789") &&
-		slices.Contains(categories, in.Category) &&
-		textBetween(in.Description, 5, 2000) &&
-		in.Location.normalize()
+	var fields httpx.FieldErrors
+	fields.Check(textBetween(in.ContactPhone, 3, 20) && phonePattern.MatchString(in.ContactPhone) &&
+		strings.ContainsAny(in.ContactPhone, "0123456789"), "contact_phone", "Use 3 to 20 characters with digits and ordinary phone separators")
+	fields.Check(slices.Contains(categories, in.Category), "category", "Choose a listed category")
+	fields.Check(textBetween(in.Description, 5, 2000), "description", "Use 5 to 2000 characters")
+	in.Location.normalize(&fields)
+	return fields
 }
 
-func (l *Location) normalize() bool {
+func (l *Location) normalize(fields *httpx.FieldErrors) {
 	l.Source = strings.TrimSpace(l.Source)
 	if l.Address != nil {
 		address := strings.TrimSpace(*l.Address)
@@ -54,10 +57,12 @@ func (l *Location) normalize() bool {
 			l.Address = nil
 		}
 	}
-	return within(l.Latitude, 90) && within(l.Longitude, 180) &&
-		(l.Source == "gps" || l.Source == "manual") &&
-		(l.Accuracy == nil || (*l.Accuracy >= 0 && !math.IsInf(*l.Accuracy, 1))) &&
-		(l.Address == nil || textBetween(*l.Address, 1, 300))
+	fields.Check(within(l.Latitude, 90), "location.latitude", "Use a number from -90 to 90")
+	fields.Check(within(l.Longitude, 180), "location.longitude", "Use a number from -180 to 180")
+	fields.Check(l.Source == "gps" || l.Source == "manual", "location.source", "Use gps or manual")
+	fields.Check(l.Accuracy == nil || (*l.Accuracy >= 0 && !math.IsInf(*l.Accuracy, 1)),
+		"location.accuracy", "Use a nonnegative number")
+	fields.Check(l.Address == nil || textBetween(*l.Address, 1, 300), "location.address", "Use at most 300 characters")
 }
 
 // textBetween counts characters like the schema and rejects NUL, which PostgreSQL cannot store.
@@ -86,8 +91,8 @@ func newReference() string {
 }
 
 func submit(ctx context.Context, db *sqlx.DB, in SubmitInput) (Receipt, error) {
-	if !in.normalize() {
-		return Receipt{}, errInvalidInput
+	if fields := in.normalize(); len(fields) > 0 {
+		return Receipt{}, httpx.InvalidFields(errInvalidInput, fields)
 	}
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -116,8 +121,11 @@ func submit(ctx context.Context, db *sqlx.DB, in SubmitInput) (Receipt, error) {
 }
 
 func review(ctx context.Context, db *sqlx.DB, officerID, id int64, in ReviewInput) (Summary, error) {
-	if !slices.Contains(categories, in.Category) || !slices.Contains(priorities, in.Priority) {
-		return Summary{}, errInvalidInput
+	var fields httpx.FieldErrors
+	fields.Check(slices.Contains(categories, in.Category), "category", "Choose a listed category")
+	fields.Check(slices.Contains(priorities, in.Priority), "priority", "Choose a listed priority")
+	if len(fields) > 0 {
+		return Summary{}, httpx.InvalidFields(errInvalidInput, fields)
 	}
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {

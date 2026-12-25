@@ -12,6 +12,7 @@ import (
 
 	"github.com/CollCaz/CS348-Project/internal/audit"
 	"github.com/CollCaz/CS348-Project/internal/auth"
+	"github.com/CollCaz/CS348-Project/internal/httpx"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 )
@@ -25,44 +26,40 @@ var (
 
 var roles = []string{"admin", "officer", "paramedic"}
 
-func (in *CreateInput) normalize() bool {
+func (in *CreateInput) normalize() httpx.FieldErrors {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.Phone = strings.TrimSpace(in.Phone)
 	in.Role = strings.TrimSpace(in.Role)
-	return validText(in.Name, 2, 100) && validEmail(in.Email) && validPhone(in.Phone) &&
-		slices.Contains(roles, in.Role)
+	var fields httpx.FieldErrors
+	fields.Check(validText(in.Name, 2, 100), "name", "Use 2 to 100 characters")
+	fields.Check(validEmail(in.Email), "email", "Use a valid email address")
+	fields.Check(validPhone(in.Phone), "phone", "Use 3 to 20 characters with digits and ordinary phone separators")
+	fields.Check(slices.Contains(roles, in.Role), "role", "Choose a listed role")
+	return fields
 }
 
-func (in *UpdateInput) normalize() bool {
-	if in.Name == nil && in.Email == nil && in.Phone == nil && in.IsActive == nil && !in.ambulanceIDSet && in.AmbulanceID == nil {
-		return false
-	}
+func (in *UpdateInput) normalize() httpx.FieldErrors {
+	var fields httpx.FieldErrors
+	fields.Check(in.Name != nil || in.Email != nil || in.Phone != nil || in.IsActive != nil ||
+		in.ambulanceIDSet || in.AmbulanceID != nil, "body", "Provide at least one field")
 	if in.AmbulanceID != nil {
 		in.ambulanceIDSet = true
-		if *in.AmbulanceID <= 0 {
-			return false
-		}
+		fields.Check(*in.AmbulanceID > 0, "ambulance_id", "Choose a listed ambulance")
 	}
 	if in.Name != nil {
 		*in.Name = strings.TrimSpace(*in.Name)
-		if !validText(*in.Name, 2, 100) {
-			return false
-		}
+		fields.Check(validText(*in.Name, 2, 100), "name", "Use 2 to 100 characters")
 	}
 	if in.Email != nil {
 		*in.Email = strings.ToLower(strings.TrimSpace(*in.Email))
-		if !validEmail(*in.Email) {
-			return false
-		}
+		fields.Check(validEmail(*in.Email), "email", "Use a valid email address")
 	}
 	if in.Phone != nil {
 		*in.Phone = strings.TrimSpace(*in.Phone)
-		if !validPhone(*in.Phone) {
-			return false
-		}
+		fields.Check(validPhone(*in.Phone), "phone", "Use 3 to 20 characters with digits and ordinary phone separators")
 	}
-	return true
+	return fields
 }
 
 func validEmail(value string) bool {
@@ -80,12 +77,15 @@ func validText(value string, min, max int) bool {
 }
 
 func createUser(ctx context.Context, db *sqlx.DB, actorID int64, in CreateInput) (User, error) {
-	if actorID <= 0 || !in.normalize() {
+	if actorID <= 0 {
 		return User{}, errInvalidInput
+	}
+	if fields := in.normalize(); len(fields) > 0 {
+		return User{}, httpx.InvalidFields(errInvalidInput, fields)
 	}
 	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
-		return User{}, errInvalidInput
+		return User{}, httpx.InvalidFields(errInvalidInput, httpx.FieldErrors{"password": "Use 8 to 128 characters that are not all spaces"})
 	}
 
 	tx, err := db.BeginTxx(ctx, nil)
@@ -108,8 +108,11 @@ func createUser(ctx context.Context, db *sqlx.DB, actorID int64, in CreateInput)
 }
 
 func updateUser(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateInput) (User, error) {
-	if actorID <= 0 || id <= 0 || !in.normalize() {
+	if actorID <= 0 || id <= 0 {
 		return User{}, errInvalidInput
+	}
+	if fields := in.normalize(); len(fields) > 0 {
+		return User{}, httpx.InvalidFields(errInvalidInput, fields)
 	}
 
 	tx, err := db.BeginTxx(ctx, nil)
@@ -207,7 +210,7 @@ func resetPassword(ctx context.Context, db *sqlx.DB, actorID, id int64, password
 	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {
-		return errInvalidInput
+		return httpx.InvalidFields(errInvalidInput, httpx.FieldErrors{"new_password": "Use 8 to 128 characters that are not all spaces"})
 	}
 
 	tx, err := db.BeginTxx(ctx, nil)

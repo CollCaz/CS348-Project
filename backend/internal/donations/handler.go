@@ -119,7 +119,7 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
 func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errInvalidInput):
-		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "Invalid input", nil)
+		httpx.WriteInvalid(w, err)
 	case errors.Is(err, sql.ErrNoRows):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "Donation request not found", nil)
 	default:

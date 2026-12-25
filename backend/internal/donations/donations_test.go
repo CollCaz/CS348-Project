@@ -42,7 +42,7 @@ func TestCreateInput(t *testing.T) {
 	for _, group := range []string{"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"} {
 		in := valid
 		in.BloodGroup = " " + group + " "
-		require.True(t, in.normalize(), group)
+		require.Empty(t, in.normalize(), group)
 		require.Equal(t, group, in.BloodGroup)
 	}
 	for name, tc := range map[string]struct {
@@ -67,7 +67,7 @@ func TestCreateInput(t *testing.T) {
 	} {
 		in := valid
 		tc.change(&in)
-		require.Equal(t, tc.want, in.normalize(), name)
+		require.Equal(t, tc.want, len(in.normalize()) == 0, name)
 	}
 }
 

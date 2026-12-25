@@ -173,7 +173,7 @@ func parseFilters(query url.Values) (string, *bool, bool) {
 func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errInvalidInput):
-		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "Invalid input", nil)
+		httpx.WriteInvalid(w, err)
 	case errors.Is(err, errAmbulanceNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "Ambulance not found", nil)
 	case errors.Is(err, sql.ErrNoRows):

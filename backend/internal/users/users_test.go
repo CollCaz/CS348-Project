@@ -13,7 +13,7 @@ import (
 
 func TestCreateInputNormalize(t *testing.T) {
 	in := CreateInput{Name: "  Paramedic  ", Email: " MEDIC@EXAMPLE.ORG ", Phone: "+1 (555) 0100", Role: "paramedic"}
-	require.True(t, in.normalize())
+	require.Empty(t, in.normalize())
 	require.Equal(t, "Paramedic", in.Name)
 	require.Equal(t, "medic@example.org", in.Email)
 	require.Equal(t, "+1 (555) 0100", in.Phone)
@@ -31,7 +31,7 @@ func TestCreateInputNormalize(t *testing.T) {
 	} {
 		bad := CreateInput{Name: "Paramedic", Email: "medic@example.org", Phone: "555-0100", Role: "paramedic"}
 		change(&bad)
-		require.False(t, bad.normalize(), name)
+		require.NotEmpty(t, bad.normalize(), name)
 	}
 }
 
@@ -41,7 +41,7 @@ func TestUpdateInputKeepsOmittedAndFalse(t *testing.T) {
 	require.Nil(t, in.Name)
 	require.NotNil(t, in.IsActive)
 	require.False(t, *in.IsActive)
-	require.True(t, in.normalize())
+	require.Empty(t, in.normalize())
 }
 
 func TestUpdateInputTracksAmbulanceNull(t *testing.T) {
@@ -53,17 +53,17 @@ func TestUpdateInputTracksAmbulanceNull(t *testing.T) {
 	require.NoError(t, jsonDecode(`{"ambulance_id":null}`, &cleared))
 	require.True(t, cleared.ambulanceIDSet)
 	require.Nil(t, cleared.AmbulanceID)
-	require.True(t, cleared.normalize())
+	require.Empty(t, cleared.normalize())
 
 	var allocated UpdateInput
 	require.NoError(t, jsonDecode(`{"ambulance_id":7}`, &allocated))
 	require.True(t, allocated.ambulanceIDSet)
 	require.Equal(t, int64(7), *allocated.AmbulanceID)
-	require.True(t, allocated.normalize())
+	require.Empty(t, allocated.normalize())
 
 	for _, id := range []int64{0, -1} {
 		in := UpdateInput{AmbulanceID: &id}
-		require.False(t, in.normalize())
+		require.NotEmpty(t, in.normalize())
 	}
 }
 
@@ -75,7 +75,7 @@ func TestUpdateInputRejectsNullUnknownAndWrongTypes(t *testing.T) {
 		require.Error(t, jsonDecode(body, &in), body)
 	}
 	var empty UpdateInput
-	require.False(t, empty.normalize())
+	require.NotEmpty(t, empty.normalize())
 }
 
 func TestRequireAdmin(t *testing.T) {

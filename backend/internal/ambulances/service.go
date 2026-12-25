@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/CollCaz/CS348-Project/internal/audit"
 	"github.com/CollCaz/CS348-Project/internal/auth"
+	"github.com/CollCaz/CS348-Project/internal/httpx"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 )
@@ -20,7 +20,7 @@ var (
 	errNotOwner     = errors.New("paramedic does not own ambulance")
 )
 
-func (in *CreateInput) normalize() bool {
+func (in *CreateInput) normalize() httpx.FieldErrors {
 	in.UnitNumber = strings.TrimSpace(in.UnitNumber)
 	in.PlateNumber = strings.TrimSpace(in.PlateNumber)
 	if in.OperationalStatus == nil {
@@ -29,40 +29,42 @@ func (in *CreateInput) normalize() bool {
 	} else {
 		*in.OperationalStatus = strings.TrimSpace(*in.OperationalStatus)
 	}
-	return validNumber(in.UnitNumber) && validNumber(in.PlateNumber) && validStatus(*in.OperationalStatus)
+	var fields httpx.FieldErrors
+	fields.Check(validNumber(in.UnitNumber), "unit_number", "Use 1 to 30 characters")
+	fields.Check(validNumber(in.PlateNumber), "plate_number", "Use 1 to 30 characters")
+	fields.Check(validStatus(*in.OperationalStatus), "operational_status", "Use operational or out_of_service")
+	return fields
 }
 
-func (in *UpdateInput) normalize() bool {
-	if in.UnitNumber == nil && in.PlateNumber == nil && in.OperationalStatus == nil {
-		return false
-	}
+func (in *UpdateInput) normalize() httpx.FieldErrors {
+	var fields httpx.FieldErrors
+	fields.Check(in.UnitNumber != nil || in.PlateNumber != nil || in.OperationalStatus != nil,
+		"body", "Provide at least one field")
 	if in.UnitNumber != nil {
 		*in.UnitNumber = strings.TrimSpace(*in.UnitNumber)
-		if !validNumber(*in.UnitNumber) {
-			return false
-		}
+		fields.Check(validNumber(*in.UnitNumber), "unit_number", "Use 1 to 30 characters")
 	}
 	if in.PlateNumber != nil {
 		*in.PlateNumber = strings.TrimSpace(*in.PlateNumber)
-		if !validNumber(*in.PlateNumber) {
-			return false
-		}
+		fields.Check(validNumber(*in.PlateNumber), "plate_number", "Use 1 to 30 characters")
 	}
 	if in.OperationalStatus != nil {
 		*in.OperationalStatus = strings.TrimSpace(*in.OperationalStatus)
-		if !validStatus(*in.OperationalStatus) {
-			return false
-		}
+		fields.Check(validStatus(*in.OperationalStatus), "operational_status", "Use operational or out_of_service")
 	}
-	return true
+	return fields
 }
 
-func (in *LocationInput) normalize() bool {
-	return in.Latitude != nil && in.Longitude != nil &&
-		!math.IsNaN(*in.Latitude) && !math.IsInf(*in.Latitude, 0) &&
-		!math.IsNaN(*in.Longitude) && !math.IsInf(*in.Longitude, 0) &&
-		*in.Latitude >= -90 && *in.Latitude <= 90 &&
-		*in.Longitude >= -180 && *in.Longitude <= 180
+func (in *LocationInput) normalize() httpx.FieldErrors {
+	var fields httpx.FieldErrors
+	fields.Check(within(in.Latitude, 90), "latitude", "Use a number from -90 to 90")
+	fields.Check(within(in.Longitude, 180), "longitude", "Use a number from -180 to 180")
+	return fields
+}
+
+// within rejects missing and nonfinite values because comparisons with NaN are false.
+func within(value *float64, limit float64) bool {
+	return value != nil && *value >= -limit && *value <= limit
 }
 
 func validNumber(value string) bool {
@@ -75,8 +77,11 @@ func validStatus(status string) bool {
 }
 
 func createAmbulance(ctx context.Context, db *sqlx.DB, actorID int64, in CreateInput) (Ambulance, error) {
-	if actorID <= 0 || !in.normalize() {
+	if actorID <= 0 {
 		return Ambulance{}, errInvalidInput
+	}
+	if fields := in.normalize(); len(fields) > 0 {
+		return Ambulance{}, httpx.InvalidFields(errInvalidInput, fields)
 	}
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -104,8 +109,11 @@ func createAmbulance(ctx context.Context, db *sqlx.DB, actorID int64, in CreateI
 }
 
 func updateAmbulance(ctx context.Context, db *sqlx.DB, actorID, id int64, in UpdateInput) (Ambulance, error) {
-	if actorID <= 0 || id <= 0 || !in.normalize() {
+	if actorID <= 0 || id <= 0 {
 		return Ambulance{}, errInvalidInput
+	}
+	if fields := in.normalize(); len(fields) > 0 {
+		return Ambulance{}, httpx.InvalidFields(errInvalidInput, fields)
 	}
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -162,8 +170,11 @@ func updateAmbulance(ctx context.Context, db *sqlx.DB, actorID, id int64, in Upd
 }
 
 func updateLocation(ctx context.Context, db *sqlx.DB, actor auth.User, id int64, in LocationInput) (Ambulance, error) {
-	if actor.ID <= 0 || id <= 0 || !in.normalize() || (actor.Role != "admin" && actor.Role != "paramedic") {
+	if actor.ID <= 0 || id <= 0 || (actor.Role != "admin" && actor.Role != "paramedic") {
 		return Ambulance{}, errInvalidInput
+	}
+	if fields := in.normalize(); len(fields) > 0 {
+		return Ambulance{}, httpx.InvalidFields(errInvalidInput, fields)
 	}
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
