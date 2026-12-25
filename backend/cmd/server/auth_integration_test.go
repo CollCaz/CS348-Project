@@ -104,6 +104,12 @@ func TestLogin(t *testing.T) {
 	require.NotEmpty(t, cookies[0].Value)
 	require.True(t, cookies[0].HttpOnly)
 	require.True(t, cookies[0].Secure)
+	me := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	me.AddCookie(cookies[0])
+	meRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(meRecorder, me)
+	require.Equal(t, http.StatusOK, meRecorder.Code)
+	require.JSONEq(t, `{"id":1,"name":"Officer","email":"officer@example.org","phone":"123","role":"officer","is_active":true}`, meRecorder.Body.String())
 	var count int
 	require.NoError(t, db.GetContext(ctx, &count, "SELECT count(*) FROM sessions"))
 	require.Equal(t, 1, count)

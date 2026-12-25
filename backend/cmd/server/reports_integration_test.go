@@ -45,7 +45,7 @@ func TestReportAndNotificationRoutes(t *testing.T) {
 	require.Equal(t, "pending", tracking.Status)
 	require.Len(t, decodeKeys(t, rec.Body.Bytes()), 4)
 
-	for _, path := range []string{"/api/reports", "/api/notifications", "/api/notifications/1/read"} {
+	for _, path := range []string{"/api/auth/me", "/api/reports", "/api/notifications", "/api/notifications/1/read"} {
 		method := http.MethodGet
 		if strings.HasSuffix(path, "/read") {
 			method = http.MethodPatch

@@ -3,6 +3,7 @@ package reports
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -147,7 +148,6 @@ func review(ctx context.Context, db *sqlx.DB, officerID, id int64, in ReviewInpu
 	return updated, nil
 }
 
-// cancel leaves assigned reports alone because their assignment must end with them.
 func cancel(ctx context.Context, db *sqlx.DB, actorID, id int64) (Summary, error) {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -159,8 +159,25 @@ func cancel(ctx context.Context, db *sqlx.DB, actorID, id int64) (Summary, error
 	if err != nil {
 		return Summary{}, err
 	}
-	if current.Status != "pending" && current.Status != "reviewed" {
+	if current.Status != "pending" && current.Status != "reviewed" && current.Status != "assigned" {
 		return Summary{}, ErrConflict
+	}
+	if current.Status == "assigned" {
+		var assignmentID int64
+		if err := tx.GetContext(ctx, &assignmentID, `SELECT id FROM dispatch_assignments
+			WHERE report_id = $1 AND status = 'active' FOR UPDATE`, id); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return Summary{}, ErrConflict
+			}
+			return Summary{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE dispatch_assignments
+			SET status = 'cancelled', ended_at = statement_timestamp() WHERE id = $1`, assignmentID); err != nil {
+			return Summary{}, err
+		}
+		if err := notifications.NotifyCancelled(ctx, tx, assignmentID); err != nil {
+			return Summary{}, err
+		}
 	}
 	updated, err := SetStatus(ctx, tx, id, "cancelled", actorID)
 	if err != nil {

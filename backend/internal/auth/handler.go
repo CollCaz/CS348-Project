@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -15,6 +16,80 @@ type Handler struct {
 	DB           *sqlx.DB
 	CookieSecure bool
 	SessionTTL   time.Duration
+}
+
+type StaffProfile struct {
+	ID        int64           `json:"id"`
+	Name      string          `json:"name"`
+	Email     string          `json:"email"`
+	Phone     string          `json:"phone"`
+	Role      string          `json:"role"`
+	IsActive  bool            `json:"is_active"`
+	Responder *StaffResponder `json:"responder,omitempty"`
+}
+
+type StaffResponder struct {
+	ID         int64              `json:"id"`
+	DutyStatus string             `json:"duty_status"`
+	Ambulance  *StaffAmbulanceRef `json:"ambulance"`
+}
+
+type StaffAmbulanceRef struct {
+	ID         int64  `json:"id"`
+	UnitNumber string `json:"unit_number"`
+}
+
+func staffProfile(ctx context.Context, q sqlx.QueryerContext, id int64) (StaffProfile, error) {
+	var row struct {
+		ID                  int64          `db:"id"`
+		Name                string         `db:"name"`
+		Email               string         `db:"email"`
+		Phone               string         `db:"phone"`
+		Role                string         `db:"role"`
+		IsActive            bool           `db:"is_active"`
+		ResponderID         sql.NullInt64  `db:"responder_id"`
+		DutyStatus          sql.NullString `db:"duty_status"`
+		AmbulanceID         sql.NullInt64  `db:"ambulance_id"`
+		AmbulanceUnitNumber sql.NullString `db:"ambulance_unit_number"`
+	}
+	err := sqlx.GetContext(ctx, q, &row, `SELECT u.id, u.name, u.email, u.phone, u.role, u.is_active,
+		p.id AS responder_id, p.duty_status, a.id AS ambulance_id, a.unit_number AS ambulance_unit_number
+		FROM users u
+		LEFT JOIN responder_profiles p ON p.user_id = u.id
+		LEFT JOIN ambulances a ON a.id = p.ambulance_id
+		WHERE u.id = $1`, id)
+	if err != nil {
+		return StaffProfile{}, err
+	}
+	profile := StaffProfile{
+		ID: row.ID, Name: row.Name, Email: row.Email, Phone: row.Phone,
+		Role: row.Role, IsActive: row.IsActive,
+	}
+	if row.ResponderID.Valid {
+		responder := &StaffResponder{ID: row.ResponderID.Int64, DutyStatus: row.DutyStatus.String}
+		if row.AmbulanceID.Valid {
+			responder.Ambulance = &StaffAmbulanceRef{ID: row.AmbulanceID.Int64, UnitNumber: row.AmbulanceUnitNumber.String}
+		}
+		profile.Responder = responder
+	}
+	if profile.Role == "paramedic" && profile.Responder == nil {
+		return StaffProfile{}, errors.New("paramedic responder profile missing")
+	}
+	return profile, nil
+}
+
+func (h Handler) Me(w http.ResponseWriter, r *http.Request) {
+	user, ok := CurrentUser(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "Sign in required", nil)
+		return
+	}
+	profile, err := staffProfile(r.Context(), h.DB, user.ID)
+	if err != nil {
+		httpx.WriteJSON(w, http.StatusInternalServerError, nil)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, profile)
 }
 
 func (h Handler) Login(w http.ResponseWriter, r *http.Request) {
@@ -45,16 +120,8 @@ func (h Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var user struct {
-		ID     int64  `db:"id" json:"id"`
-		Name   string `db:"name" json:"name"`
-		Email  string `db:"email" json:"email"`
-		Phone  string `db:"phone" json:"phone"`
-		Role   string `db:"role" json:"role"`
-		Active bool   `db:"is_active" json:"is_active"`
-	}
-	if err := tx.GetContext(r.Context(), &user,
-		"SELECT id, name, email, phone, role, is_active FROM users WHERE id = $1", id); err != nil {
+	profile, err := staffProfile(r.Context(), tx, id)
+	if err != nil {
 		httpx.WriteJSON(w, http.StatusInternalServerError, nil)
 		return
 	}
@@ -69,7 +136,7 @@ func (h Handler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setSessionCookie(w, token, expires, h.CookieSecure)
-	httpx.WriteJSON(w, http.StatusOK, user)
+	httpx.WriteJSON(w, http.StatusOK, profile)
 }
 
 func (h Handler) Logout(w http.ResponseWriter, r *http.Request) {

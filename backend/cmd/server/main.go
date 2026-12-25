@@ -17,10 +17,12 @@ import (
 	"github.com/CollCaz/CS348-Project/internal/auth"
 	"github.com/CollCaz/CS348-Project/internal/config"
 	"github.com/CollCaz/CS348-Project/internal/database"
+	"github.com/CollCaz/CS348-Project/internal/dispatch"
 	"github.com/CollCaz/CS348-Project/internal/httpx"
 	"github.com/CollCaz/CS348-Project/internal/middleware"
 	"github.com/CollCaz/CS348-Project/internal/notifications"
 	"github.com/CollCaz/CS348-Project/internal/reports"
+	"github.com/CollCaz/CS348-Project/internal/routing"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -94,16 +96,23 @@ func routes(cfg config.Config, db *sqlx.DB) http.Handler {
 	mux.Handle("GET /api/health", health(db.PingContext))
 	staff := auth.Handler{DB: db, CookieSecure: cfg.CookieSecure, SessionTTL: cfg.SessionTTL}
 	reportHandlers := reports.Handler{DB: db}
+	dispatchHandlers := dispatch.Handler{DB: db, Provider: routing.NewOSRM(cfg.OSRMBaseURL, cfg.OSRMTimeout)}
 	mux.HandleFunc("POST /api/reports", reportHandlers.Submit)
 	mux.HandleFunc("GET /api/tracking/{reference}", reportHandlers.Track)
 	mux.Handle("GET /api/reports", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.List), "admin", "officer"))
 	mux.Handle("GET /api/reports/{id}", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.Get), "admin", "officer", "paramedic"))
 	mux.Handle("POST /api/reports/{id}/review", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.Review), "officer"))
 	mux.Handle("POST /api/reports/{id}/cancel", middleware.RequireSession(db, http.HandlerFunc(reportHandlers.Cancel), "admin", "officer"))
+	mux.Handle("POST /api/reports/{id}/assignments", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.Assign), "admin", "officer"))
+	mux.Handle("GET /api/assignments", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.List)))
+	mux.Handle("POST /api/assignments/{id}/cancel", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.Cancel), "admin", "officer"))
+	mux.Handle("POST /api/assignments/{id}/progress", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.Progress), "paramedic"))
+	mux.Handle("GET /api/assignments/{id}/route", middleware.RequireSession(db, http.HandlerFunc(dispatchHandlers.Route)))
 	notificationHandlers := notifications.Handler{DB: db}
 	mux.Handle("GET /api/notifications", middleware.RequireSession(db, http.HandlerFunc(notificationHandlers.List)))
 	mux.Handle("PATCH /api/notifications/{id}/read", middleware.RequireSession(db, http.HandlerFunc(notificationHandlers.MarkRead)))
 	mux.Handle("POST /api/auth/login", http.HandlerFunc(staff.Login))
+	mux.Handle("GET /api/auth/me", middleware.RequireSession(db, http.HandlerFunc(staff.Me)))
 	mux.Handle("POST /api/auth/logout", middleware.RequireSession(db, http.HandlerFunc(staff.Logout)))
 	mux.Handle("POST /api/auth/change-password", middleware.RequireSession(db, http.HandlerFunc(staff.ChangePassword)))
 	mux.Handle("GET /api/admin/audit-logs", middleware.RequireSession(db, audit.List(db), "admin"))
