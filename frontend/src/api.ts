@@ -23,6 +23,8 @@ type ErrorResponse = {
   };
 };
 
+export const sessionExpiredEvent = "session-expired";
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -40,6 +42,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event(sessionExpiredEvent));
     let error: ErrorResponse = {};
     try {
       error = (await response.json()) as ErrorResponse;
@@ -104,7 +107,7 @@ export type Page<T> = { items: T[]; page: number; limit: number; total: number }
 export type ReportStatus = "pending" | "reviewed" | "assigned" | "en_route" | "arrived" | "completed" | "cancelled";
 export type Category = "traffic_accident" | "medical_emergency" | "injury" | "other";
 export type Priority = "low" | "medium" | "high" | "critical";
-export type Location = { latitude: number; longitude: number; source: "gps" | "manual"; accuracy?: number; address?: string };
+export type Location = { latitude: number; longitude: number; source: "gps" | "manual"; accuracy?: number | null; address?: string | null };
 export type Report = {
   id: number; reference: string; category: Category; status: ReportStatus; priority: Priority | null;
   created_at: string; updated_at: string; contact_phone?: string; description?: string;

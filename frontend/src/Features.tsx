@@ -5,7 +5,7 @@ import "leaflet/dist/leaflet.css";
 import {
   ApiRequestError, assignAmbulance, cancelAssignment, cancelReport,
   createAmbulance, createDonation, createUser, getAmbulances, getAssignments,
-  getAuditLogs, getCandidates, getDashboard, getDonations, getNotifications, getReport,
+  getAuditLogs, getCandidates, getCurrentUser, getDashboard, getDonations, getNotifications, getReport,
   getReports, getRoute, getUsers, markNotificationRead, progressAssignment,
   resetUserPassword, reviewReport, setDuty, submitReport, trackReport,
   updateAmbulanceLocation, updateAmbulance, updateDonation, updateUser,
@@ -30,6 +30,29 @@ const notificationLabels: Record<string, string> = {
   "New assignment": "مهمة إسعاف جديدة",
   "Assignment cancelled": "تم إلغاء الإسناد",
 };
+const statusTones: Record<string, string> = {
+  pending: "bg-amber-100 text-amber-900",
+  reviewed: "bg-sky-100 text-sky-900",
+  assigned: "bg-indigo-100 text-indigo-900",
+  en_route: "bg-blue-100 text-blue-900",
+  arrived: "bg-teal-100 text-teal-900",
+  completed: "bg-emerald-100 text-emerald-900",
+  cancelled: "bg-slate-200 text-slate-800",
+};
+const priorityTones: Record<Priority, string> = {
+  low: "bg-slate-100 text-slate-800",
+  medium: "bg-amber-100 text-amber-900",
+  high: "bg-orange-100 text-orange-900",
+  critical: "bg-red-100 text-red-900",
+};
+
+function StatusBadge({ status }: { status: string }) {
+  return <span className={`badge ${statusTones[status] ?? "bg-slate-100 text-slate-800"}`}>{statusLabels[status] ?? status}</span>;
+}
+
+function PriorityBadge({ priority }: { priority: Priority }) {
+  return <span className={`badge ${priorityTones[priority]}`}>{priorityLabels[priority]}</span>;
+}
 
 function Notice({ children }: { children: string }) {
   return <p role="status" className="my-4 rounded bg-slate-100 p-3 text-slate-800">{children}</p>;
@@ -217,7 +240,7 @@ function SubmitReport({ onTrackReference }: { onTrackReference?: (reference: str
       setCopyMessage("تعذر النسخ التلقائي. حدد رقم المرجع وانسخه يدويًا.");
     }
   }
-  if (receipt) return <section><h2 className="text-xl font-bold">تم استلام البلاغ</h2><p>احتفظ برقم المرجع لمتابعة الحالة.</p><code dir="ltr" className="my-4 block break-all text-lg">{receipt.reference}</code><button type="button" className="action" onClick={copyReference}>نسخ رقم المرجع</button>{onTrackReference && <button type="button" className="ms-4 underline" onClick={() => onTrackReference(receipt.reference)}>متابعة هذا البلاغ</button>}{copyMessage && <p role="status" className={copied ? "text-teal-800" : "text-red-800"}>{copyMessage}</p>}<button type="button" className="ms-4 underline" onClick={() => { setReceipt(null); setCopied(false); setCopyMessage(""); setCoordinates({ latitude: "", longitude: "" }); setLocationSource("manual"); setAccuracy(undefined); setLocationError(""); }}>تقديم بلاغ آخر</button></section>;
+  if (receipt) return <section className="card border-teal-200 bg-teal-50"><h2 className="text-xl font-bold text-teal-900">تم استلام البلاغ</h2><p className="mt-1">احتفظ برقم المرجع لمتابعة الحالة.</p><code dir="ltr" className="my-4 block break-all rounded-lg border border-teal-200 bg-white p-3 text-center text-lg font-bold">{receipt.reference}</code><div className="flex flex-wrap gap-3"><button type="button" className="action" onClick={copyReference}>نسخ رقم المرجع</button>{onTrackReference && <button type="button" className="secondary-action" onClick={() => onTrackReference(receipt.reference)}>متابعة هذا البلاغ</button>}<button type="button" className="secondary-action" onClick={() => { setReceipt(null); setCopied(false); setCopyMessage(""); setCoordinates({ latitude: "", longitude: "" }); setLocationSource("manual"); setAccuracy(undefined); setLocationError(""); }}>تقديم بلاغ آخر</button></div>{copyMessage && <p role="status" className={`mt-3 font-semibold ${copied ? "text-teal-800" : "text-red-800"}`}>{copyMessage}</p>}</section>;
   return <form className="space-y-4" onSubmit={submit}>
     <label className="block">رقم الهاتف<input required name="contact_phone" minLength={3} maxLength={20} className="form-input" /></label>
     <label className="block">نوع البلاغ<select name="category" className="form-input">{categories.map((value) => <option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
@@ -262,9 +285,9 @@ export function PublicReports() {
     }, 10000);
     return () => window.clearInterval(timer);
   }, [trackingReference, tracking?.status]);
-  return <div className="space-y-10"><section><h1 className="page-title">تقديم بلاغ تجريبي</h1><p className="mb-4">هذا النموذج لا يرسل مساعدة فعلية. اتصل بخدمات الطوارئ المحلية عند الحاجة.</p><SubmitReport onTrackReference={(value) => { void lookupReference(value); }} /></section>
-    <section><h2 className="page-title">متابعة بلاغ</h2><form onSubmit={track} className="flex flex-wrap items-end gap-3"><label className="w-full max-w-md">رقم المرجع<input required dir="ltr" className="form-input" value={reference} onChange={(event) => setReference(event.target.value)} /></label><button className="action" disabled={busy}>{busy ? "جارٍ البحث…" : "متابعة"}</button></form>
-      {Boolean(error) && <ErrorMessage error={error} />}{tracking && <div className="mt-4" role="status"><p>الحالة: {statusLabels[tracking.status] ?? tracking.status}</p><p>تاريخ الإنشاء: <time dateTime={tracking.created_at}>{new Date(tracking.created_at).toLocaleString("ar-LY")}</time></p><p>آخر تحديث: <time dateTime={tracking.updated_at}>{new Date(tracking.updated_at).toLocaleString("ar-LY")}</time></p></div>}</section></div>;
+  return <div className="space-y-8"><section className="card"><h1 className="page-title">تقديم بلاغ تجريبي</h1><p className="mb-4 text-slate-700">هذا النموذج لا يرسل مساعدة فعلية. اتصل بخدمات الطوارئ المحلية عند الحاجة.</p><SubmitReport onTrackReference={(value) => { void lookupReference(value); }} /></section>
+    <section className="card"><h2 className="page-title">متابعة بلاغ</h2><form onSubmit={track} className="flex flex-wrap items-end gap-3"><label className="w-full max-w-md">رقم المرجع<input required dir="ltr" className="form-input" value={reference} onChange={(event) => setReference(event.target.value)} /></label><button className="action" disabled={busy}>{busy ? "جارٍ البحث…" : "متابعة"}</button></form>
+      {Boolean(error) && <ErrorMessage error={error} />}{tracking && <div className="mt-4 space-y-1 rounded-lg bg-slate-50 p-4" role="status"><p className="flex items-center gap-2">الحالة: <StatusBadge status={tracking.status} /></p><p>تاريخ الإنشاء: <time dateTime={tracking.created_at}>{new Date(tracking.created_at).toLocaleString("ar-LY")}</time></p><p>آخر تحديث: <time dateTime={tracking.updated_at}>{new Date(tracking.updated_at).toLocaleString("ar-LY")}</time></p></div>}</section></div>;
 }
 
 export function PublicInformation() {
@@ -283,10 +306,10 @@ export function StaffTools({ user }: { user: StaffUser }) {
   const notifications = useLoad(() => getNotifications(`?${query}`), [query.toString()], 15000);
   const [notice, setNotice] = useState("");
   async function mark(id: number) { try { await markNotificationRead(id); notifications.refresh(); } catch (e) { setNotice(e instanceof Error ? e.message : "تعذّر التحديث"); } }
-  return <section><h1 className="page-title">الإشعارات</h1><label className="mb-4 inline-flex items-center gap-2"><input type="checkbox" checked={unreadOnly} onChange={(event) => { setUnreadOnly(event.target.checked); setPage(1); }} />غير المقروءة فقط</label>{notice && <Notice>{notice}</Notice>}<Loading active={notifications.loading} hasData={notifications.data !== null} />{Boolean(notifications.error) && <ErrorMessage error={notifications.error} onRetry={notifications.refresh} />}{notifications.data?.items.map((item) => <article className="list-row" key={item.id}><p>{notificationLabels[item.message] ?? item.message}</p><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("ar-LY")}</time>{!item.read_at && <button className="ms-4 underline" onClick={() => mark(item.id)}>تحديد كمقروء</button>}</article>)}{notifications.data?.items.length === 0 && <p>لا توجد إشعارات.</p>}{notifications.data && <PageNav data={notifications.data} onPage={setPage} />}<p className="mt-8">الدور الحالي: {roleLabels[user.role]}</p></section>;
+  return <section><h1 className="page-title">الإشعارات</h1><label className="mb-4 inline-flex items-center gap-2"><input type="checkbox" checked={unreadOnly} onChange={(event) => { setUnreadOnly(event.target.checked); setPage(1); }} />غير المقروءة فقط</label>{notice && <Notice>{notice}</Notice>}<Loading active={notifications.loading} hasData={notifications.data !== null} />{Boolean(notifications.error) && <ErrorMessage error={notifications.error} onRetry={notifications.refresh} />}{notifications.data?.items.map((item) => <article className={`list-row flex flex-wrap items-center justify-between gap-3 ${!item.read_at ? "border-teal-300 bg-teal-50/40" : ""}`} key={item.id}><div><p className="font-semibold">{notificationLabels[item.message] ?? item.message}</p><time className="text-sm text-slate-600" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("ar-LY")}</time></div>{!item.read_at && <button className="secondary-action" onClick={() => mark(item.id)}>تحديد كمقروء</button>}</article>)}{notifications.data?.items.length === 0 && <p>لا توجد إشعارات.</p>}{notifications.data && <PageNav data={notifications.data} onPage={setPage} />}<p className="mt-8 text-sm text-slate-600">الدور الحالي: {roleLabels[user.role]}</p></section>;
 }
 
-export function OfficerReports() {
+export function OfficerReports({ user }: { user: StaffUser }) {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
@@ -303,13 +326,13 @@ export function OfficerReports() {
   async function refresh() { reports.refresh(); if (selected) setSelected(await getReport(selected.id)); }
   return <section><h1 className="page-title">إدارة البلاغات</h1><div className="filter-row"><label>الحالة<select className="form-input" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">الكل</option>{Object.entries(statusLabels).map(([key,label]) => <option value={key} key={key}>{label}</option>)}</select></label><label>النوع<select className="form-input" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}><option value="">الكل</option>{categories.map((value) => <option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label><label>الأولوية<select className="form-input" value={priority} onChange={(e) => { setPriority(e.target.value); setPage(1); }}><option value="">الكل</option>{priorities.map((value) => <option key={value} value={value}>{priorityLabels[value]}</option>)}</select></label></div><Loading active={reports.loading} hasData={reports.data !== null} />{Boolean(reports.error) && <ErrorMessage error={reports.error} onRetry={reports.refresh} />}
     {reports.data?.items.length === 0 && <p>لا توجد بلاغات تطابق التصفية.</p>}
-    {reports.data?.items.map((r) => <button key={r.id} className="list-row flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-start" onClick={async () => { try { setSelected(await getReport(r.id)); setError(null); } catch (e) { setError(e); } }}><strong>#{r.id} · {categoryLabels[r.category]}</strong><span>{statusLabels[r.status]}</span>{r.priority && <span>{priorityLabels[r.priority]}</span>}</button>)}
-    {Boolean(error) && <ErrorMessage error={error} />}{selected && <ReportReview report={selected} refresh={refresh} />}
+    {reports.data?.items.map((r) => <button key={r.id} className={`list-row flex w-full cursor-pointer flex-wrap items-center gap-3 text-start hover:border-teal-600 ${selected?.id === r.id ? "border-teal-700 bg-teal-50/50" : ""}`} onClick={async () => { try { setSelected(await getReport(r.id)); setError(null); } catch (e) { setError(e); } }}><strong>#{r.id} · {categoryLabels[r.category]}</strong><StatusBadge status={r.status} />{r.priority && <PriorityBadge priority={r.priority} />}</button>)}
+    {Boolean(error) && <ErrorMessage error={error} />}{selected && <ReportReview report={selected} canReview={user.role === "officer"} refresh={refresh} />}
     {reports.data && <PageNav data={reports.data} onPage={setPage} />}
   </section>;
 }
 
-function ReportReview({ report, refresh }: { report: Report; refresh: () => Promise<void> }) {
+function ReportReview({ report, canReview, refresh }: { report: Report; canReview: boolean; refresh: () => Promise<void> }) {
   const [category, setCategory] = useState(report.category);
   const [priority, setPriority] = useState<Priority>(report.priority ?? "medium");
   const [candidates, setCandidates] = useState<Awaited<ReturnType<typeof getCandidates>> | null>(null);
@@ -320,8 +343,9 @@ function ReportReview({ report, refresh }: { report: Report; refresh: () => Prom
     setCategory(report.category);
     setPriority(report.priority ?? "medium");
     setCandidates(null);
-    setMessage("");
   }, [report.id, report.status, report.category, report.priority]);
+  // Keep the success message when an action changes the status of the same report.
+  useEffect(() => { setMessage(""); }, [report.id]);
 
   async function act(fn: () => Promise<unknown>, success: string) {
     setBusy(true);
@@ -349,22 +373,25 @@ function ReportReview({ report, refresh }: { report: Report; refresh: () => Prom
     }
   }
 
-  return <article className="my-6 border-t pt-4">
-    <h2 className="page-title">تفاصيل البلاغ #{report.id}</h2>
+  return <article className="card my-6">
+    <div className="mb-3 flex flex-wrap items-center gap-3">
+      <h2 className="page-title mb-0">تفاصيل البلاغ #{report.id}</h2>
+      <StatusBadge status={report.status} />
+      {report.priority && <PriorityBadge priority={report.priority} />}
+    </div>
     <p>{report.description}</p>
-    <p>الهاتف: <span dir="ltr">{report.contact_phone}</span></p>
-    <p>الحالة: {statusLabels[report.status]}</p>
+    <p className="mt-2">الهاتف: <span dir="ltr">{report.contact_phone}</span></p>
     {report.location && <>
-      <p>الموقع: {report.location.latitude}, {report.location.longitude} · المصدر: {report.location.source === "gps" ? "GPS" : "يدوي"}{report.location.accuracy !== undefined && ` · دقة تقريبية ${Math.round(report.location.accuracy)} متر`}</p>
+      <p>الموقع: {report.location.latitude}, {report.location.longitude} · المصدر: {report.location.source === "gps" ? "GPS" : "يدوي"}{report.location.accuracy != null && ` · دقة تقريبية ${Math.round(report.location.accuracy)} متر`}</p>
       {report.location.address && <p>العنوان: {report.location.address}</p>}
       <ReportLocationMap latitude={report.location.latitude} longitude={report.location.longitude} />
     </>}
 
-    {report.status === "pending" && <div className="my-4 flex flex-wrap items-end gap-3">
+    {report.status === "pending" && (canReview ? <div className="my-4 flex flex-wrap items-end gap-3">
       <label>نوع البلاغ<select className="form-input" value={category} onChange={(event) => setCategory(event.target.value as Category)}>{categories.map((value) => <option key={value} value={value}>{categoryLabels[value]}</option>)}</select></label>
       <label>الأولوية<select className="form-input" value={priority} onChange={(event) => setPriority(event.target.value as Priority)}>{priorities.map((value) => <option key={value} value={value}>{priorityLabels[value]}</option>)}</select></label>
       <button type="button" className="action" disabled={busy} onClick={() => act(() => reviewReport(report.id, category, priority), "تم حفظ التقييم.")}>{busy ? "جارٍ الحفظ…" : "حفظ التقييم"}</button>
-    </div>}
+    </div> : <Notice>تقييم البلاغات وتحديد الأولوية متاح للموظف (Officer) فقط.</Notice>)}
 
     {report.status === "reviewed" && <button type="button" className="action my-3" disabled={busy} onClick={loadCandidates}>{busy ? "جارٍ تحميل المركبات…" : "عرض المركبات المتاحة"}</button>}
     {candidates && <section aria-label="المركبات المتاحة" className="my-3">
@@ -389,15 +416,24 @@ function ReportReview({ report, refresh }: { report: Report; refresh: () => Prom
     {message && <Notice>{message}</Notice>}
   </article>;
 }
-export function ParamedicTools({ user }: { user: StaffUser }) {
+export function ParamedicTools({ user, onUserChange }: { user: StaffUser; onUserChange: (user: StaffUser) => void }) {
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
   const query = new URLSearchParams({ page: String(page) });
   if (statusFilter) query.set("status", statusFilter);
   const assignments = useLoad(() => getAssignments(`?${query}`), [query.toString()], 15000);
-  const [duty, setDutyValue] = useState(user.responder?.duty_status ?? "off_duty");
+  const duty = user.responder?.duty_status ?? "off_duty";
   const [dutyBusy, setDutyBusy] = useState(false);
   const [dutyError, setDutyError] = useState("");
+
+  // An administrator can change the allocation after sign-in.
+  useEffect(() => {
+    let active = true;
+    getCurrentUser().then((current) => active && onUserChange(current)).catch(() => {
+      // Keep the known profile. An expired session is handled by App.
+    });
+    return () => { active = false; };
+  }, []);
 
   async function progress(assignment: Assignment, status: "en_route" | "arrived" | "completed") {
     await progressAssignment(assignment.id, status);
@@ -409,7 +445,7 @@ export function ParamedicTools({ user }: { user: StaffUser }) {
     setDutyError("");
     try {
       const responder = await setDuty(value);
-      setDutyValue(responder?.duty_status ?? value);
+      onUserChange({ ...user, responder });
     } catch (reason) {
       setDutyError(reason instanceof Error ? reason.message : "تعذّر تحديث المناوبة.");
     } finally {
@@ -487,9 +523,11 @@ function AssignmentRow({ assignment, progress }: { assignment: Assignment; progr
   }
 
   return <article className="list-row">
-    <h2 className="font-bold">{assignment.unit_number} · البلاغ #{assignment.report_id}</h2>
-    <p>الحالة: {statusLabels[assignment.report_status]}</p>
-    <p>وقت الإسناد: <time dateTime={assignment.assigned_at}>{new Date(assignment.assigned_at).toLocaleString("ar-LY")}</time></p>
+    <div className="flex flex-wrap items-center gap-3">
+      <h2 className="font-bold">{assignment.unit_number} · البلاغ #{assignment.report_id}</h2>
+      <StatusBadge status={assignment.report_status} />
+    </div>
+    <p className="mt-1 text-sm text-slate-600">وقت الإسناد: <time dateTime={assignment.assigned_at}>{new Date(assignment.assigned_at).toLocaleString("ar-LY")}</time></p>
     {assignment.status === "active" && <div className="my-3 flex flex-wrap gap-4">
       <button type="button" className="underline" disabled={routeBusy} onClick={() => void loadRoute()}>{routeBusy ? "جارٍ تحميل المسار…" : "عرض المسار"}</button>
       <button type="button" className="underline" disabled={reportBusy} onClick={() => void loadReport()}>{reportBusy ? "جارٍ تحميل البلاغ…" : "تفاصيل البلاغ"}</button>
@@ -605,6 +643,11 @@ const fleetLabels: Record<string, string> = {
   available: "متاحة للإسناد", active_assignments: "مهام نشطة",
 };
 
+function allocationLabel(vehicle: Ambulance) {
+  if (vehicle.responder_id !== null) return `(مخصصة لـ ${vehicle.responder_name})`;
+  return vehicle.operational_status === "operational" ? "(غير مخصصة)" : "(غير مخصصة، خارج الخدمة)";
+}
+
 function StaffManagement() {
   const [page, setPage] = useState(1);
   const [roleFilter, setRoleFilter] = useState("");
@@ -616,7 +659,7 @@ function StaffManagement() {
   const ambulances = useLoad(() => getAmbulances("?limit=100"));
   const [notice, setNotice] = useState("");
   async function change(id: number, patch: Record<string, unknown>) {
-    try { await updateUser(id, patch); users.refresh(); setNotice("تم تحديث الحساب."); }
+    try { await updateUser(id, patch); users.refresh(); ambulances.refresh(); setNotice("تم تحديث الحساب."); }
     catch (error) { setNotice(error instanceof Error ? error.message : "تعذّر تحديث الحساب."); }
   }
   return <section><h2 className="page-title">حسابات الموظفين والتخصيص</h2>
@@ -630,7 +673,7 @@ function StaffManagement() {
     <div className="divide-y divide-slate-200">{users.data?.items.map((person) => <article className="list-row" key={person.id}>
       <h3 className="font-bold">{person.name} · {roleLabels[person.role]}</h3><p dir="ltr">{person.email} · {person.phone}</p>
       <label className="inline-flex items-center gap-2"><input type="checkbox" checked={person.is_active} onChange={(event) => change(person.id, { is_active: event.target.checked })} />حساب نشط</label>
-      {person.role === "paramedic" && <label className="ms-5">المركبة<select className="form-input ms-2" value={person.responder?.ambulance?.id ?? ""} onChange={(event) => change(person.id, { ambulance_id: event.target.value ? Number(event.target.value) : null })}><option value="">بدون تخصيص</option>{ambulances.data?.items.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.unit_number} {vehicle.available ? "(متاحة)" : "(مشغولة أو غير متاحة)"}</option>)}</select></label>}
+      {person.role === "paramedic" && <label className="ms-5">المركبة<select className="form-input ms-2" value={person.responder?.ambulance?.id ?? ""} onChange={(event) => change(person.id, { ambulance_id: event.target.value ? Number(event.target.value) : null })}><option value="">بدون تخصيص</option>{ambulances.data?.items.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.unit_number} {allocationLabel(vehicle)}</option>)}</select></label>}
       <ResetStaffPassword user={person} />
       <EditStaff user={person} onSaved={() => users.refresh()} />
     </article>)}</div>{users.data && <PageNav data={users.data} onPage={setPage} />}

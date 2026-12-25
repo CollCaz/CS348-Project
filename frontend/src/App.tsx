@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router";
-import { ApiRequestError, changePassword, getCurrentUser, getHealth, login, logout, type StaffUser } from "./api";
+import { ApiRequestError, changePassword, getCurrentUser, getHealth, login, logout, sessionExpiredEvent, type StaffUser } from "./api";
 import { AdminConsole, OfficerReports, ParamedicTools, PublicInformation, PublicReports, StaffTools } from "./Features";
 
 const sections = [
@@ -26,7 +26,7 @@ function Header() {
   const activeSection = pathname === "/" ? hash.slice(1) : "";
 
   return (
-    <header>
+    <header className="bg-white shadow-xs">
       <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <Link to="/" className="flex w-fit items-center gap-3">
           <svg
@@ -50,14 +50,14 @@ function Header() {
         </Link>
         <nav
           aria-label="التنقل الرئيسي"
-          className="flex flex-wrap justify-between gap-x-2 sm:gap-x-6"
+          className="flex flex-wrap gap-2 sm:gap-4"
         >
           {sections.map(({ id, title }) => (
             <Link
               key={id}
               to={`/#${id}`}
               aria-current={activeSection === id ? "location" : undefined}
-              className="py-2 font-semibold underline-offset-8"
+              className="rounded-lg px-3 py-2 font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-900"
             >
               {title}
             </Link>
@@ -89,9 +89,9 @@ function StaffNavigation({ user }: { user: StaffUser }) {
   links.push({ to: "/staff/notifications", label: "الإشعارات" });
 
   return (
-    <nav aria-label="خدمات الموظفين" className="mb-6 flex flex-wrap gap-x-5 gap-y-2 border-b border-slate-200 pb-3">
+    <nav aria-label="خدمات الموظفين" className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
       {links.map(({ to, label }) => (
-        <Link key={to} to={to} aria-current={pathname === to ? "page" : undefined} className="font-semibold text-teal-800 underline">
+        <Link key={to} to={to} aria-current={pathname === to ? "page" : undefined} className="tab">
           {label}
         </Link>
       ))}
@@ -120,29 +120,31 @@ function ServiceDirectory() {
       <p className="mt-2 text-slate-600">
         هذه نسخة تجريبية، وقد لا تتوفر بعض الخدمات حتى تكتمل نقاط اتصال الخادم.
       </p>
-      <p role="status" className="mt-3 text-sm text-slate-600">
+      <p role="status" className="mt-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-700">
         {health === "loading" && "جارٍ التحقق من اتصال النظام…"}
-        {health === "ok" && "النظام متصل."}
-        {health === "unavailable" && "تعذّر الاتصال بالنظام. حاول تحديث الصفحة لاحقًا."}
+        {health === "ok" && "● النظام متصل وجاهز."}
+        {health === "unavailable" && "● تعذّر الاتصال بالنظام. حاول تحديث الصفحة لاحقًا."}
       </p>
-      {health === "unavailable" && <button type="button" className="mt-2 rounded border border-slate-400 px-3 py-2 font-semibold underline" onClick={() => setRetry((value) => value + 1)}>إعادة المحاولة</button>}
-      <div className="-mx-2 mt-6 divide-y divide-slate-200 border-y border-slate-200">
+      {health === "unavailable" && <button type="button" className="secondary-action mt-2 ms-3" onClick={() => setRetry((value) => value + 1)}>إعادة المحاولة</button>}
+      <div className="mt-6 grid gap-4 sm:grid-cols-3">
         {sections.map(({ id, title, description }) => (
           <section
             key={id}
             id={id}
             aria-labelledby={`${id}-title`}
             tabIndex={-1}
-            className="px-2 py-5 focus:bg-teal-50"
+            className="card flex flex-col justify-between focus:border-teal-700"
           >
-            <h2 id={`${id}-title`} className="text-lg font-bold text-teal-800">
-              {title}
-            </h2>
-            <p className="mt-1 text-slate-700">{description}</p>
-            <p className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
-              {id === "reports" && <Link className="font-semibold text-teal-800 underline" to="/reports">تقديم بلاغ أو متابعة بلاغ</Link>}
-              {id === "information" && <Link className="font-semibold text-teal-800 underline" to="/information">عرض معلومات التبرع والإرشادات</Link>}
-              {id === "staff" && <Link className="font-semibold text-teal-800 underline" to="/staff/login">دخول الموظفين</Link>}
+            <div>
+              <h2 id={`${id}-title`} className="text-lg font-bold text-teal-900">
+                {title}
+              </h2>
+              <p className="mt-2 text-slate-700">{description}</p>
+            </div>
+            <p className="mt-4">
+              {id === "reports" && <Link className="action w-full" to="/reports">تقديم أو متابعة بلاغ</Link>}
+              {id === "information" && <Link className="secondary-action w-full" to="/information">معلومات التبرع والإرشادات</Link>}
+              {id === "staff" && <Link className="secondary-action w-full" to="/staff/login">دخول الموظفين</Link>}
             </p>
           </section>
         ))}
@@ -207,8 +209,8 @@ function StaffLogin({ onLogin, notice }: { onLogin: (user: StaffUser) => void; n
   }
 
   return (
-    <section className="max-w-md">
-      <h1 className="text-2xl font-bold">دخول الموظفين</h1>
+    <section className="card mx-auto max-w-md">
+      <h1 className="text-2xl font-bold text-teal-900">دخول الموظفين</h1>
       {notice && <p role="status" className="mt-4 rounded bg-slate-100 p-3 text-slate-800">{notice}</p>}
       <form className="mt-6 space-y-4" onSubmit={submit}>
         <label className="block">
@@ -250,9 +252,25 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  // Listen only while signed in, so an anonymous visit or a failed login is not reported as expired.
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    function expire() {
+      setUser(null);
+      setSessionError("");
+      setLoginNotice("انتهت الجلسة. سجّل الدخول مجددًا.");
+    }
+    window.addEventListener(sessionExpiredEvent, expire);
+    return () => window.removeEventListener(sessionExpiredEvent, expire);
+  }, [signedIn]);
+
   async function signOut() {
     try { await logout(); setUser(null); setSessionError(""); setLoginNotice(""); }
-    catch (error) { setSessionError(error instanceof Error ? error.message : "تعذّر تسجيل الخروج."); }
+    catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) return;
+      setSessionError(error instanceof Error ? error.message : "تعذّر تسجيل الخروج.");
+    }
   }
   function passwordChanged() {
     setUser(null);
@@ -299,11 +317,11 @@ export default function App() {
           />
           <Route
             path="/staff/reports"
-            element={<StaffGate user={user} loading={sessionLoading} roles={["admin", "officer"]}><OfficerReports /></StaffGate>}
+            element={<StaffGate user={user} loading={sessionLoading} roles={["admin", "officer"]}>{user && <OfficerReports user={user} />}</StaffGate>}
           />
           <Route
             path="/staff/assignments"
-            element={<StaffGate user={user} loading={sessionLoading} roles={["paramedic"]}>{user && <ParamedicTools user={user} />}</StaffGate>}
+            element={<StaffGate user={user} loading={sessionLoading} roles={["paramedic"]}>{user && <ParamedicTools user={user} onUserChange={setUser} />}</StaffGate>}
           />
           <Route
             path="/staff/admin"

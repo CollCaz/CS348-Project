@@ -2,6 +2,7 @@
 
 body {
   font-family: Tahoma, Arial, sans-serif;
+  background: var(--color-slate-50);
   color: var(--color-slate-900);
   line-height: 1.75;
 }
@@ -39,15 +40,27 @@ nav a[aria-current] {
   }
 
   .form-input {
-    @apply mt-1 block w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-slate-950;
+    @apply mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-950 focus:border-teal-700;
   }
 
   .action {
-    @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-teal-800 px-4 py-2 font-semibold text-white hover:bg-teal-900 disabled:cursor-wait disabled:opacity-60;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg bg-teal-800 px-5 py-2 font-semibold text-white transition hover:bg-teal-900 disabled:cursor-wait disabled:opacity-60;
+  }
+
+  .secondary-action {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 font-semibold text-slate-800 transition hover:bg-slate-100 disabled:opacity-60;
+  }
+
+  .card {
+    @apply rounded-xl border border-slate-200 bg-white p-5 shadow-xs;
   }
 
   .list-row {
-    @apply my-2 border-y border-slate-200 px-3 py-4;
+    @apply my-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition;
+  }
+
+  .badge {
+    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-sm font-semibold;
   }
 
   .filter-row,
